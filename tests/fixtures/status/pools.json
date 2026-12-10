@@ -1,0 +1,1 @@
+[{"pool_id": 1, "pool_name": "rep", "pg_num": 32, "size": 3, "erasure_code_profile": ""}, {"pool_id": 2, "pool_name": "ec", "pg_num": 48, "size": 3, "erasure_code_profile": "ec21"}]

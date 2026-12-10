@@ -1,0 +1,7 @@
+# private notes, not published
+TODO.md
+PLAN.md
+research/
+# build output
+dist/
+__pycache__/

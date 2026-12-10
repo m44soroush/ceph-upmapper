@@ -1,0 +1,30 @@
+# Changelog
+
+## 0.1.0 - unreleased
+
+First public version. One file, Python 3.9+ standard library only.
+
+Commands:
+- `recovery-status`: the PG moves of each OSD, how far each backfill is (from `last_backfill`), slots, waits, `--eta`.
+- `remove`: empty OSDs for good, each PG moves once; Ctrl-C menu and resume after `kill -9`.
+- `drain`: move clean PGs off full OSDs (`--usage-ge`, `--goal`) or off `--from` OSDs and hosts, by real %USE.
+- `recovery-speed`: show, set or reset the recovery speed per OSD, for wpq and mclock, from profiles in an INI file;
+  checks the result after `--apply`.
+- `cancel-backfill`, `keep`: stop moves; `--exclude-backfilling` leaves running backfills alone.
+- `snapshot`, `restore`: save every PG's up set and put PGs back after a CRUSH change.
+- `remap`: move one shard of one PG; without TO it picks the target.
+- `check`: count moves into and outside `--to`.
+- Common: `--tier` (also `--device-class`) is a CRUSH device class or a `CEPH_TIERS` name; OSD lists (`--osds`,
+  `--from`, `--to`, ...) take ids, ranges and any CRUSH bucket name.
+- `balance`: even out the %USE of a tier.
+- Bash and zsh completion.
+
+Fixes and changes from the old private scripts:
+- Never pick a target outside the CRUSH rule's `take` bucket (the mon would drop the PG's whole upmap entry).
+- Stop when the mgr balancer is on in upmap mode; `remove` and `balance` stop while a pool's pg_num changes,
+  the other commands warn.
+- `cancel-backfill` and `keep` print how many running backfills they stop; `--exclude-backfilling` keeps them.
+- Read `inf` and `nan` that Ceph 18.2.0-18.2.4 and 19.2.0-19.2.6 write in JSON.
+- A clear skip message when the shards of an EC PG must swap places.
+- `--apply` paces the commands in batches and shows the time left; `remove` waits for the new map after each
+  reweight; `balance` ignores old PGs still being deleted on targets.

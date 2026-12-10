@@ -1,0 +1,11 @@
+name: tests
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-22.04          # still has Python 3.9 builds
+    strategy: {matrix: {python: ["3.9", "3.10", "3.11", "3.12", "3.13"]}}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "${{ matrix.python }}"}
+      - run: for t in tests/test_*.py; do python -B "$t" || exit 1; done

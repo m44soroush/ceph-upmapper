@@ -1,0 +1,1 @@
+{"local_reservations": {"max_allowed": 2, "in_progress": []}, "remote_reservations": {"max_allowed": 1, "in_progress": [{"item": "2.0s0"}], "queues": [{"items": [{"item": "1.b"}]}]}}
