@@ -19,6 +19,7 @@ Commands:
 - `balance`: even out the %USE of a tier.
 - `balance-degraded`: move waiting rebuilds of missing copies off crowded OSDs; existing copies never move.
 - Bash and zsh completion.
+- Docs: `docs/` has one page per command (how it works, output, limits), plus how-it-works and common options.
 
 Fixes and changes from the old private scripts:
 - Never pick a target outside the CRUSH rule's `take` bucket (the mon would drop the PG's whole upmap entry).

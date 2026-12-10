@@ -1,0 +1,101 @@
+# recovery-speed
+
+Shows or sets the recovery and backfill speed of OSDs, for both schedulers (wpq and mclock), and checks that the
+OSDs really use the new values.
+
+```bash
+ceph-upmapper recovery-speed                                   # the speed settings of every OSD
+ceph-upmapper recovery-speed slow --tier hdd                   # what profile [slow] would change (dry run)
+ceph-upmapper recovery-speed slow --tier hdd --apply
+ceph-upmapper recovery-speed set --osds 3,5 --max-backfills 3 --apply
+ceph-upmapper recovery-speed reset --osds node13 --apply       # remove every speed key at osd.N of these OSDs
+```
+
+## Why it exists
+
+- **wpq and mclock need different keys.** On wpq, `osd_recovery_sleep*` slows recovery down. On mclock, every
+  sleep is forced to 0 and the speed comes from `osd_mclock_profile`.
+- **mclock removes `osd_max_backfills`.** Without `osd_mclock_override_recovery_settings true`, an mclock OSD
+  drops a `ceph config set` value of `osd_max_backfills` and logs "did not take effect". So the override must be
+  set first.
+- **`osd_recovery_sleep 0` does not mean "no sleep".** It means "use `osd_recovery_sleep_hdd`" (0.1 s by default),
+  `_ssd` or `_hybrid`. A real 0 needs the three typed keys set to 0.
+- **`config dump` is not what the OSD uses.** A value in `ceph.conf` wins over `ceph config set`, and a mask or a
+  value at `osd` can hide the one at `osd.N`. The only truth is what the OSD itself reports.
+
+A cluster with both schedulers (for example after an upgrade) needs both kinds of keys. This command writes the
+right ones for each OSD.
+
+## Modes
+
+| Mode | What it does |
+|---|---|
+| `show` (default) | prints the settings each OSD really uses; OSDs with the same settings share one line |
+| `PROFILE` | the name of a profile from your INI file: sets its keys and removes the other speed keys at `osd.N` |
+| `set` | sets only the values given (`--max-backfills`, `--max-active`, `--sleep`, `--mclock-profile`); never removes |
+| `reset` | removes every speed key at `osd.N` of the chosen OSDs |
+
+Choose the OSDs with `--tier`, `--osds` or `--all` (the default of `show`). Down OSDs are skipped.
+
+`show` prints one line per group of OSDs with the same settings: OSDS (for example `osd.0-11,14 (13)`), SCHED
+(wpq or mclock), PROFILE (the mclock profile), OVERRIDE (`osd_mclock_override_recovery_settings`), BACKFILLS,
+ACTIVE/SLEEP (what the OSD really uses), and SET AT: the config sections that hold speed keys for these OSDs
+(`osd.N`, `osd`, `global`, a mask). All values come from each OSD (`config show-with-defaults`), not from
+`config dump`. The other modes print the same table first, then the plan.
+
+## Profiles
+
+There are no built-in profiles. You write them in an INI file, the first one found of `$CEPH_UPMAPPER_SPEED`,
+`~/.config/ceph-upmapper/speed.ini`, `/etc/ceph-upmapper/speed.ini`:
+
+```ini
+[slow]
+max_backfills = 1
+max_active = 1
+sleep = 0.4
+mclock_profile = high_client_ops
+
+[fast]
+max_backfills = 1
+max_active = 3
+sleep = 0
+```
+
+All keys are optional. `max_backfills` and `max_active` are whole numbers, 1 or more. `sleep` is seconds, 0 or
+more. `mclock_profile` is `balanced`, `high_client_ops` or `high_recovery_ops`. A section may not be called `show`,
+`set` or `reset`. The numbers above are only an example.
+
+A profile is an **exact state**: after `slow --apply`, the OSDs have exactly the keys of `[slow]` at `osd.N`, and
+no other speed key there. `set` only adds or changes.
+
+## What it writes, per OSD
+
+- Always `osd_mclock_override_recovery_settings true` (first, then a 5 s wait).
+- `osd_max_backfills` and `osd_recovery_max_active` when given.
+- wpq OSDs: the sleep. A sleep above 0 goes to `osd_recovery_sleep`; a sleep of 0 goes to the typed keys `_hdd`,
+  `_ssd`, `_hybrid`. On Ceph 19 and newer the same for `osd_recovery_sleep_degraded*`.
+- mclock OSDs: `osd_mclock_profile` (they ignore sleeps).
+
+It writes **only at `osd.N`**, never at `osd` or a mask. So new OSDs do not get the values, and you can see per
+OSD what was set. `reset` removes the override last. `reset` prints, but does not remove, speed keys set at `osd`,
+`global` or a mask.
+
+## The check after --apply
+
+10 s after the change it reads each OSD again (`config show`) and also asks for its real backfill limit
+(`dump_recovery_reservations`, which shows `max_allowed`). Each OSD whose value is not the wanted one is printed,
+with where the value comes from; a value from `ceph.conf` shows as "source: file". Then it exits with code 1.
+
+## Cost
+
+Each `ceph` call takes about 0.1 s (it starts a Python process). 1000 OSDs with 4 keys are about 7000 calls:
+about 1 minute at 16 at a time (`--concurrency`, default 16) on a host with enough free CPUs, about 7 minutes on
+a host with 2 CPUs.
+
+## Limits
+
+- On mclock, a "slow" profile such as `high_client_ops` gives recovery a smaller share. It is not a hard limit
+  like the wpq sleep.
+- On EC pools with mclock before Ceph 20.2.5, EC recovery reads do not go through mclock
+  ([tracker 71655](https://tracker.ceph.com/issues/71655)), so a slow profile cannot slow them. Use wpq there.
+- A change of `osd_op_queue` (the scheduler) needs an OSD restart; this command does not change it.

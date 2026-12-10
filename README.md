@@ -72,7 +72,8 @@ To build the file from source: `./build.sh` (it writes `dist/ceph-upmapper`).
 
 ## Commands
 
-Every command has `-h` with all options, notes and examples. `--tier` (or `--device-class`, like pgremapper) is a
+Every command has `-h` with all options, notes and examples. The [docs](docs/README.md) explain each command in
+depth: how it works, its output and its limits. `--tier` (or `--device-class`, like pgremapper) is a
 CRUSH device class, or a name from `CEPH_TIERS`. OSD lists (`--osds`, `--from`, `--to`, ...) take ids, ranges
 (`10-19`) and any CRUSH bucket name: host, rack, root.
 
@@ -256,9 +257,10 @@ Existing copies never move; only the OSD that gets the missing copy changes, and
 - On mclock, a "slow" profile such as `high_client_ops` gives recovery a smaller share. It is not a hard limit like
   the wpq sleep.
 - An EC PG whose shards must swap places is skipped: `pg-upmap-items` cannot express a swap.
-- Two groups of OSDs that share one device class (for example two CRUSH roots, both `ssd`): `balance --tier ssd`
-  sees them as one group. Moves never cross roots, but the average %USE mixes both. Give each group its own device
-  class (any name works: `ceph osd crush set-device-class`), or limit the run with `--pool` and `--to`.
+- Two groups of OSDs in one CRUSH root that share one device class (for example two rules that take different
+  buckets of the same root, both `ssd`): `balance --tier ssd` uses one mean for both (the mean is per root), and
+  the BALANCE block of `recovery-status` always groups by device class only. Give each group its own device class
+  (any name works: `ceph osd crush set-device-class`), or limit the run with `--pool` and `--to`.
 
 ## Compared with other tools
 
