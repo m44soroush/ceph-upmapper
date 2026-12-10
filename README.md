@@ -1,8 +1,32 @@
 # ceph-upmapper
 
+[![tests](https://github.com/m44soroush/ceph-upmapper/actions/workflows/tests.yml/badge.svg)](https://github.com/m44soroush/ceph-upmapper/actions/workflows/tests.yml)
+[![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+![python](https://img.shields.io/badge/python-3.9%2B-blue)
+![ceph](https://img.shields.io/badge/ceph-18%20to%2021-blue)
+
 A command line tool for Ceph operators. It plans and applies PG moves with `ceph osd pg-upmap-items`, shows how
 far each backfill is, and sets the recovery speed on wpq and mclock OSDs. It is one Python file with no
 dependencies.
+
+`ceph-upmapper recovery-status` on a test cluster (some PG lines cut):
+
+```text
+BALANCE  %USE
+disks          4  now    45.0% …  91.2%  spread 46.2%  ≥85%: 2  ≥90%: 1
+                  after  47.8% …  92.0%  spread 44.2%  ≥85%: 1  ≥90%: 1
+hdd_archive    2  now    60.0% …  85.0%  spread 25.0%  ≥85%: 1  ≥90%: 0
+                  after  60.7% …  84.8%  spread 24.1%  ≥85%: 0  ≥90%: 0
+
+  OSD   HOST                TIER          USE% → AFTER   PGS (PRI) → AFTER        SIZE  -OUT  run/wait           +IN   run/wait           DONE                SLOTS                     ACTIVE/SLEEP
+  0     x-osd1              disks         91.2 →  92.0   4 (3)     → 7 (4)       16.0T   -280G 0/1                +490G 1/3               [#.........]   9%   pri 1/3      tgt 2/3      3/0.1
+    ├─  1.a                 ← 1          running                                 +300G  primary 1                                         [###.......]  25%   pri 1/1                   3/0.1
+    ├─  1.b                 → 3          waiting                                 -280G  primary 0                                         [..........]   0%   waits: target 3 1/1 +1
+    └─  1.1d                ← 1          waiting                                +90.0G  primary 5                                         [..........]   0%   waits: primary 5 2/2 +1
+  3     x-osd2              disks         45.0 →  47.8   5 (0)     → 7 (2)       12.0T  -                         +340G 1/1               [..........]   0%   pri 0/2      tgt 1/1 +1   3/0.1
+    ├─  1.b                 ← 0          waiting                                 +280G  primary 0                                         [..........]   0%   waits: target 3 1/1 +1
+    └─  2.0                 ← 2          running                                +60.0G  primary 2                                         [..........]   0%   pri 2/2                   3/0.4
+```
 
 ## The problem
 
@@ -23,23 +47,27 @@ dependencies.
    deleted, count as done.
 3. Changes nothing without `--apply`. Then it reads the cluster again, runs only the commands that are still
    valid, checks the result, and writes an undo file.
-4. `recovery-status` shows, per OSD, what moves in and out and how far each backfill really is, from the target's own
-   position (`last_backfill`), not from Ceph's object count.
-5. `recovery-speed` writes the right keys for each OSD's scheduler, from profiles that you define, and checks that the
-   OSDs really use them.
+4. `recovery-status` shows, per OSD, what moves in and out and how far each backfill really is, from the target's
+   own position (`last_backfill`), not from Ceph's object count.
+5. `recovery-speed` writes the right keys for each OSD's scheduler, from profiles that you define, and checks that
+   the OSDs really use them.
 6. It is not a replacement for the mgr balancer. Use it for planned work, then turn the mgr balancer back on.
 
-## Install
+## Install and quick start
 
-Download the file `ceph-upmapper` from the [latest GitHub release](../../releases), copy it to a mon, and run it:
+It needs Python 3.9 or newer and the `ceph` CLI with an admin key: run it on a host where `ceph -s` works.
 
 ```bash
-scp ceph-upmapper mon1:
-ssh mon1
-python3 ceph-upmapper -h
+curl -LO https://github.com/m44soroush/ceph-upmapper/releases/latest/download/ceph-upmapper
+chmod +x ceph-upmapper
+sudo mv ceph-upmapper /usr/local/bin/
+
+ceph-upmapper recovery-status                        # what moves now, and how far it is (read-only)
+ceph-upmapper drain --tier hdd --usage-ge 90         # a plan for the OSDs at 90 %USE or more: nothing changes
+ceph-upmapper drain --tier hdd --usage-ge 90 --apply # run the plan
 ```
 
-It needs Python 3.9 or newer and the `ceph` CLI with an admin key (the same host where `ceph -s` works).
+If the default `python3` is older (for example 3.6 on RHEL 8), run it with a newer one: `python3.9 ceph-upmapper -h`.
 To build the file from source: `./build.sh` (it writes `dist/ceph-upmapper`).
 
 ## Commands
@@ -133,15 +161,15 @@ sleep = 0
 ### cancel-backfill and keep: stop moves
 
 ```bash
-ceph-upmapper cancel-backfill --include-osds 194,195 --apply         # stop the moves from or to osd.194/195
-ceph-upmapper keep --to node18,node19                                # plan: stop the moves that do not go to these hosts
+ceph-upmapper cancel-backfill --include-osds 194,195 --apply   # stop the moves from or to osd.194/195
+ceph-upmapper keep --to node18,node19                          # plan: stop the moves that do not go to these hosts
 ```
 
 Use them after you add OSDs or change CRUSH, to stop the moves you do not want now. A missing copy (degraded) is
 always rebuilt, never stopped. A PG that is backfilling now loses its copied part: `--exclude-backfilling` leaves
 those PGs alone and stops only the waiting ones. When a replicated PG has two new OSDs at once (for example after
-a failed disk), `cancel-backfill` asks the primary (`ceph pg query`, read-only) how much each new OSD already holds, and
-keeps the move that is the furthest along.
+a failed disk), `cancel-backfill` asks the primary (`ceph pg query`, read-only) how much each new OSD already
+holds, and keeps the move that is the furthest along.
 
 ### snapshot and restore: undo the moves of a CRUSH change
 
@@ -208,8 +236,8 @@ it knows about compression, supports rules with many steps, and keeps PG counts 
   move.
 - `balance` on compressed pools: the size of a move ignores compression, so AFTER and the `--max-use` check can
   be wrong.
-- `recovery-speed` on EC pools with mclock before Ceph 20.2.5: EC recovery reads do not go through mclock (Ceph tracker
-  71655), so a "slow" profile cannot slow them. Use wpq there.
+- `recovery-speed` on EC pools with mclock before Ceph 20.2.5: EC recovery reads do not go through mclock
+  ([tracker 71655](https://tracker.ceph.com/issues/71655)), so a "slow" profile cannot slow them. Use wpq there.
 - On mclock, a "slow" profile such as `high_client_ops` gives recovery a smaller share. It is not a hard limit like
   the wpq sleep.
 - An EC PG whose shards must swap places is skipped: `pg-upmap-items` cannot express a swap.
@@ -235,8 +263,8 @@ it knows about compression, supports rules with many steps, and keeps PG counts 
 
 ## Tested versions
 
-- Ceph 18.2.7, 19.2.7, 20.2.5 (and 20.2.4 for `recovery-speed`), 21.2.0 (a development build). Tests run in a small lab
-  cluster (6 OSDs, memstore), not on a big cluster.
+- Ceph 18.2.7, 19.2.7, 20.2.5 (and 20.2.4 for `recovery-speed`), 21.2.0 (a development build). Tests run in a
+  small lab cluster (6 OSDs, memstore), not on a big cluster.
 - Python 3.9 to 3.13.
 
 ## Ceph facts we rely on
@@ -282,6 +310,11 @@ for t in tests/test_*.py; do python3 -B "$t" || exit 1; done
 ```
 
 The tests use a fake cluster and need no Ceph.
+
+## Contributing
+
+Issues and pull requests are welcome. For a bug, add the command you ran, its output, and `ceph versions`. Run the
+tests before a pull request. The code uses only the Python standard library; please keep it that way.
 
 ## License
 
