@@ -218,8 +218,9 @@ When a disk dies, each degraded PG rebuilds its missing copy on one new OSD. Som
 few OSDs, for example after `ceph osd purge` lowers a host's weight, or after `cancel-backfill`. Then each OSD
 copies them one by one, and some OSDs get too full. `balance-degraded` keeps the running rebuilds and a few waiting
 ones on each OSD (`--max-in`, default 2 incoming moves; `--max-use`, default 85%), and moves the other waiting
-rebuilds to OSDs on other hosts: the ones with the fewest incoming moves, then the most free space. Existing copies
-never move; only the OSD that gets the missing copy changes, and the PG's other pins stay.
+rebuilds to OSDs on other hosts, the most crowded OSD first. A new OSD ends with fewer incoming moves than the old
+one had, so every move evens out; among those it takes the fewest incoming moves, then the most free space.
+Existing copies never move; only the OSD that gets the missing copy changes, and the PG's other pins stay.
 
 ## Safety model
 

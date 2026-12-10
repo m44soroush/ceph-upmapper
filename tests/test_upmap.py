@@ -1394,6 +1394,13 @@ r = bd(pile, max_in=9, osds={5})
 check("balance-degraded --osds: rebuilds to other OSDs are left alone", r.moves == [] and r.count == 0)
 r = bd(pile, max_in=2, exclude=set(range(2, 16)))
 check("balance-degraded: no new OSD left (--exclude-osds) -> they stay", r.moves == [] and r.nowhere == 2)
+r = bd(pile, max_in=0)
+check("balance-degraded: every OSD at --max-in 0, rebuilds still move to OSDs with fewer incoming moves",
+      len(r.moves) == 3 and r.rows[0][3] == 1 and all(r.rows[m["t"]][3] == 1 for m in r.moves))
+r = bd([pg("1.0", [0, 2, 4], [2, 4], RUN), pg("1.1", [0, 6, 8], [6, 8], W)]
+       + [pg(f"1.{i}", [o, 2, 4], [3, 2, 4], "active+remapped+backfill_wait") for i, o in ((5, 10), (6, 12), (7, 14))], max_in=0,
+       targets={10, 12, 14})
+check("balance-degraded: no move when the new OSD would end with as many incoming moves as the old one", r.moves == [])
 
 NONE = bg.NONE
 ec = [pg(f"2.{i}", [0, 2 * i + 2, 2 * i + 3], [NONE, 2 * i + 2, 2 * i + 3], W) for i in range(3)]
@@ -1429,5 +1436,9 @@ now = copy.deepcopy(pile); now[2]["state"] = RUN
 code, o, ran = bd_cli([pile, now, now], "--max-in", "2", "--apply", "--yes")
 check("balance-degraded --apply: a PG that started backfilling since the plan is dropped, the other runs",
       "drop 1.2" in o and [c[3] for c in ran] == ["1.3"])
+busy = [pg(f"1.{i}", [o, 6, 8], [3, 6, 8], "active+remapped+backfill_wait") for i, o in ((20, 10), (21, 10), (22, 12), (23, 12))]
+code, o, ran = bd_cli([pile + busy], "--max-in", "2", "--to", "10,12", "--apply", "--yes")
+check("balance-degraded --apply: new OSDs already at --max-in (fewer than the old one) still get their move (lab bug)",
+      "drop" not in o and len(ran) == 1 and ran[0][-1] in ("10", "12"))
 
 sys.exit(1 if check.failed else 0)

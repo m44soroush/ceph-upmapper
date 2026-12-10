@@ -70,8 +70,10 @@ A degraded PG rebuilds its missing copy on one new OSD. When many rebuilds go to
 ceph osd purge, or a cancel-backfill), each OSD copies them one by one and can get too full. This moves the waiting
 rebuilds to other OSDs. Existing copies never move: only the OSD that gets the missing copy changes.
 Each OSD keeps its running rebuilds, then waiting ones up to --max-in incoming moves in all (backfills count)
-and below --max-use. The new OSD has the same class and root, is on another host than the old one, keeps the
-failure domain, and has the fewest incoming moves, then the most free space. The PG's existing pins stay.
+and below --max-use. The most crowded OSD goes first. The new OSD has the same class and root, is on another host
+than the old one, keeps the failure domain, stays below --max-use, and ends with at most --max-in incoming moves or
+with fewer than the old OSD had (so every move evens out); of those, the fewest incoming moves, then the most free
+space. The PG's existing pins stay. Tested in a lab on 18.2.7 (replicated and EC).
 Skipped (counted in the plan): PGs that recover in place, have more than one new OSD, or have no OSD for the copy.
 It does not run while the mgr balancer is on in upmap mode.
 """,
@@ -1424,7 +1426,7 @@ def finish(args, moves, warn, srcs, tgts, notes={}, st=None, plan_only=False):
         if not (valid and p["up"] == m["up"] and st.items.get(m["pg"], []) == m["old"]
                 and drain_move(st, p, m["s"], t) == (m["new"], m["want"])):
             print(c("33", f"# drop {m['pg']}: it changed since the plan"))
-        elif in_now[t] + n[t] >= args.max_in or 100 * (df[t]["kb_used"] * 1024 - out_b[t] + in_b[t] + add[t]
+        elif in_now[t] + n[t] >= args.max_in and args.cmd != "balance-degraded" or 100 * (df[t]["kb_used"] * 1024 - out_b[t] + in_b[t] + add[t]
                                                        + m["size"]) / (df[t]["kb"] * 1024) >= args.max_use:
             print(c("33", f"# drop {m['pg']}: osd.{t} gets more data now (--max-in/--max-use)"))
         elif m["objs"] > left:
@@ -1633,30 +1635,36 @@ def degraded_plan(st, osds=None, targets=None, exclude=frozenset(), pool=None, t
                 skip[run] += 1
         elif osds is None or n in osds:
             by.setdefault(n, []).append((p, run))
-    add, new, gone, todo = Counter(), Counter(), Counter(), []
+    pending = {}                                 # per OSD, the waiting rebuilds over --max-in / --max-use
     for n, rs in sorted(by.items()):
         rs.sort(key=lambda r: (not r[1], r[0]["pgid"]))      # running first: they always stay
-        keep, others = len(rs), in_now[n] - len(rs)
-        while keep and not rs[keep - 1][1] and (others + keep > max_in or use(n, add[n]) >= max_use):
+        keep, others, b = len(rs), in_now[n] - len(rs), 0
+        while keep and not rs[keep - 1][1] and (others + keep > max_in or use(n, b) >= max_use):
             keep -= 1
-            todo.append((rs[keep][0], n)); add[n] -= chunk(rs[keep][0]); gone[n] += 1
+            pending.setdefault(n, []).append(rs[keep][0]); b -= chunk(rs[keep][0])
+    cur, add = Counter(in_now), Counter()
     moves, nowhere, slots, planned, busy = [], 0, {}, Counter(), Counter()
-    for p, n in sorted(todo, key=lambda x: x[0]["pgid"]):
+    while pending:                               # the most crowded OSD first, one rebuild at a time
+        n = max(pending, key=lambda o: (cur[o], -o))
+        p = pending[n].pop(0)
+        pending[n] or pending.pop(n)
         b = chunk(p)
-        cands = sorted((t for t in df if df[t].get("kb") and t not in p["up"] and t not in exclude and not gone[t]
+        # a new OSD ends with at most --max-in incoming moves, or with fewer than the old OSD had: every move evens out
+        cands = sorted((t for t in df if df[t].get("kb") and t not in p["up"] and t not in exclude
                         and (targets is None or t in targets) and (tier_osds is None or t in tier_osds)
-                        and st.parent.get(t) != st.parent.get(n) and in_now[t] + new[t] < max_in and use(t, add[t] + b) < max_use),
-                       key=lambda t: (in_now[t] + new[t], use(t, add[t])))
+                        and st.parent.get(t) != st.parent.get(n) and cur[t] + 1 <= max(max_in, cur[n] - 1)
+                        and use(t, add[t] + b) < max_use),
+                       key=lambda t: (cur[t], use(t, add[t])))
         pick = next(((t, m) for t in cands if (m := drain_move(st, p, n, t))), None)
         if not pick:
-            nowhere += 1; add[n] += b; gone[n] -= 1     # it stays where it is
+            nowhere += 1                         # it stays where it is
             continue
         t, (pairs, want) = pick
         moves.append(new_move(st, p, n, t, b, pairs, want, slots, planned, busy))
-        moves[-1]["objs"] = 0                        # the copy is missing anyway: no new misplaced objects
-        add[t] += b; new[t] += 1
-    rows = {o: (100 * df[o]["kb_used"] / df[o]["kb"], use(o, add[o]), in_now[o], in_now[o] + new[o] - gone[o])
-            for o in {*new, *(n for n in gone if gone[n])}}
+        moves[-1]["objs"] = 0                    # the copy is missing anyway: no new misplaced objects
+        add[t] += b; add[n] -= b; cur[t] += 1; cur[n] -= 1
+    rows = {o: (100 * df[o]["kb_used"] / df[o]["kb"], use(o, add[o]), in_now[o], cur[o])
+            for o in {m["s"] for m in moves} | {m["t"] for m in moves}}
     return SimpleNamespace(moves=moves, rows=rows, skip=skip, nowhere=nowhere,
                            count=sum(map(len, by.values())), osds=len(by))
 
@@ -1811,7 +1819,7 @@ def main(argv=None):
     p.add_argument("--exclude-host-ids", metavar="IDS", help=f"the same, by host number: {hostids}")
     p.add_argument("--tier", "--device-class", help="only PGs whose OSDs are all in this tier")
     p.add_argument("--max-in", type=count(int), default=2, metavar="N",
-                   help="incoming moves an OSD may keep, running ones count (default 2)")
+                   help="incoming moves an OSD keeps, running ones count; a new OSD may go above it only while it has fewer than the old one (default 2)")
     p.add_argument("--max-use", type=count(float), default=85, metavar="PCT",
                    help="an OSD must stay below PCT %%USE after its rebuilds (default 85)")
     apply_opts(p)
