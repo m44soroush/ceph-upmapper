@@ -1371,4 +1371,63 @@ check("cancel: the backfilling and the waiting PG are stopped, the line says 1",
 o = cancel_out("--exclude-backfilling")
 check("cancel --exclude-backfilling: only the waiting PG, no line", "items 1.0\n" not in o and "items 1.1\n" in o and "backfilling now" not in o)
 
+
+# 52. balance-degraded: move waiting rebuilds of a missing copy off a crowded OSD; existing copies never move
+W, RUN = "active+undersized+degraded+remapped+backfill_wait", "active+undersized+degraded+remapped+backfilling"
+def bd(pgs, items=None, use=None, **kw):
+    fake(pgs, items, use)
+    return bg.degraded_plan(bg.State(full=True), **kw)
+pile = [pg("1.0", [0, 2, 4], [2, 4], RUN)] + [pg(f"1.{i}", [0, 2 * i + 2, 2 * i + 4], [2 * i + 2, 2 * i + 4], W) for i in (1, 2, 3)]
+r = bd(pile, max_in=2)
+mv = {m["pg"]: m for m in r.moves}
+check("balance-degraded: osd.0 keeps the running rebuild and 1 waiting, 2 move", sorted(mv) == ["1.2", "1.3"])
+check("balance-degraded: only the rebuild target changes, the copies stay",
+      all(m["want"][1:] == m["up"][1:] and m["want"][0] == m["t"] for m in mv.values()))
+check("balance-degraded: new OSDs on other hosts than osd.0, spread one each",
+      all(m["t"] not in (0, 1) for m in mv.values()) and len({m["t"] for m in mv.values()}) == 2)
+check("balance-degraded: a rebuild adds no misplaced objects", all(m["objs"] == 0 for m in mv.values()))
+check("balance-degraded: osd.0 row 4 -> 2 incoming", r.rows[0][2:] == (4, 2))
+r = bd(pile, max_in=9, use={0: 84})
+check("balance-degraded --max-use: waiting rebuilds move until osd.0 is below 85%, the running one stays",
+      sorted(m["pg"] for m in r.moves) == ["1.1", "1.2", "1.3"])
+r = bd(pile, max_in=9, osds={5})
+check("balance-degraded --osds: rebuilds to other OSDs are left alone", r.moves == [] and r.count == 0)
+r = bd(pile, max_in=2, exclude=set(range(2, 16)))
+check("balance-degraded: no new OSD left (--exclude-osds) -> they stay", r.moves == [] and r.nowhere == 2)
+
+NONE = bg.NONE
+ec = [pg(f"2.{i}", [0, 2 * i + 2, 2 * i + 3], [NONE, 2 * i + 2, 2 * i + 3], W) for i in range(3)]
+r = bd(ec, max_in=1)
+check("balance-degraded EC: 2 of 3 rebuilds in slot 0 move, one pair 0->t each",
+      len(r.moves) == 2 and all(m["new"] == [(0, m["t"])] and m["want"][1:] == m["up"][1:] for m in r.moves))
+
+r = bd([pg("1.5", [0, 2, 4], state="active+recovery_wait+degraded"),
+        pg("1.6", [0, 2], [0, 2], "active+undersized+degraded"),
+        pg("1.7", [0, 6, 4], [4], W), pg("1.8", [0, 2, 4])], max_in=0)
+check("balance-degraded: skips in-place recovery, no OSD for the copy, two new OSDs; ignores clean PGs",
+      r.moves == [] and r.count == 0 and sorted(r.skip.values()) == [1, 1, 1] and len(r.skip) == 3)
+
+r = bd([pg("1.0", [0, 2, 4], [2, 4], RUN), pg("1.1", [0, 8, 4], [8, 4], W)], items={"1.1": [(6, 0), (12, 8)]}, max_in=1)
+m = r.moves[0] if r.moves else {}
+check("balance-degraded: the pin x->0 becomes x->t, the other pin stays", m.get("new") == [(6, m.get("t")), (12, 8)])
+
+def bd_cli(reads, *argv):
+    fake(reads)
+    ran = []
+    bg.run_cmd, bg.time.sleep = (lambda cmd: (ran.append(cmd), (True, ""))[1]), (lambda s: None)
+    sys.argv, out, code = ["x", "balance-degraded", *argv], io.StringIO(), 0
+    try:
+        with contextlib.redirect_stdout(out):
+            bg.main()
+    except SystemExit as e:
+        code = e.code
+    return code, out.getvalue(), ran
+code, o, ran = bd_cli([pile], "--max-in", "2")
+check("balance-degraded dry run: summary, table, no command", code == 0 and "4 rebuilds of a missing copy to 1 OSD: 2 move" in o
+      and "osd.0" in o and "dry run" in o and ran == [])
+now = copy.deepcopy(pile); now[2]["state"] = RUN
+code, o, ran = bd_cli([pile, now, now], "--max-in", "2", "--apply", "--yes")
+check("balance-degraded --apply: a PG that started backfilling since the plan is dropped, the other runs",
+      "drop 1.2" in o and [c[3] for c in ran] == ["1.3"])
+
 sys.exit(1 if check.failed else 0)

@@ -17,6 +17,7 @@ Commands:
 - Common: `--tier` (also `--device-class`) is a CRUSH device class or a `CEPH_TIERS` name; OSD lists (`--osds`,
   `--from`, `--to`, ...) take ids, ranges and any CRUSH bucket name.
 - `balance`: even out the %USE of a tier.
+- `balance-degraded`: move waiting rebuilds of missing copies off crowded OSDs; existing copies never move.
 - Bash and zsh completion.
 
 Fixes and changes from the old private scripts:

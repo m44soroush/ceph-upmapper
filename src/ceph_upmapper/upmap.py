@@ -8,6 +8,7 @@ MAIN = f"""examples:
   {NAME} drain   --tier hdd --usage-ge 90 --goal 88    # move data off the full OSDs
   {NAME} drain   --tier hdd --from node13              # move every PG off a host, to the emptiest OSDs
   {NAME} balance --tier hdd                            # even out %USE
+  {NAME} balance-degraded --osds node11                # spread the rebuilds that pile up on node11
   {NAME} cancel-backfill --include-osds 194,195        # stop the moves from or to osd.194/195
   {NAME} snapshot before.json                          # before a CRUSH change ...
   {NAME} restore before.json --apply                   # ... and after it: undo its moves
@@ -58,6 +59,20 @@ Evens out the real %USE (Ceph's balancer evens out PG counts). Running moves cou
 shards off the fullest OSD above the root mean + --band, each to the target where it helps most; no target goes
 above mean + band, no source below mean - band. Old PGs being deleted count as freed.
 It stops while PGs are degraded or not active, or a pool's pg_num changes (--force to run anyway).
+It does not run while the mgr balancer is on in upmap mode.
+""",
+    "balance-degraded": f"""examples:
+  {NAME} balance-degraded                                     # plan: every rebuild of a missing copy
+  {NAME} balance-degraded --osds node11 --max-in 2 --apply    # only the rebuilds that go to node11
+
+notes:
+A degraded PG rebuilds its missing copy on one new OSD. When many rebuilds go to the same OSDs (for example after
+ceph osd purge, or a cancel-backfill), each OSD copies them one by one and can get too full. This moves the waiting
+rebuilds to other OSDs. Existing copies never move: only the OSD that gets the missing copy changes.
+Each OSD keeps its running rebuilds, then waiting ones up to --max-in incoming moves in all (backfills count)
+and below --max-use. The new OSD has the same class and root, is on another host than the old one, keeps the
+failure domain, and has the fewest incoming moves, then the most free space. The PG's existing pins stay.
+Skipped (counted in the plan): PGs that recover in place, have more than one new OSD, or have no OSD for the copy.
 It does not run while the mgr balancer is on in upmap mode.
 """,
     "remove": f"""examples:
@@ -1405,7 +1420,8 @@ def finish(args, moves, warn, srcs, tgts, notes={}, st=None, plan_only=False):
     ok, n, add, left = [], Counter(), Counter(), budget(st, args.max_misplaced)
     for m in moves:
         p, t = now.get(m["pg"]), m["t"]
-        if not (p and is_clean(p) and p["up"] == m["up"] and st.items.get(m["pg"], []) == m["old"]
+        valid = rebuild(st, p) == (m["s"], False) if p and args.cmd == "balance-degraded" else p and is_clean(p)
+        if not (valid and p["up"] == m["up"] and st.items.get(m["pg"], []) == m["old"]
                 and drain_move(st, p, m["s"], t) == (m["new"], m["want"])):
             print(c("33", f"# drop {m['pg']}: it changed since the plan"))
         elif in_now[t] + n[t] >= args.max_in or 100 * (df[t]["kb_used"] * 1024 - out_b[t] + in_b[t] + add[t]
@@ -1576,6 +1592,99 @@ def do_balance(args):
     notes = {o: f"deleting {plural(n, 'old PG')}" for o, n in r.deleting.items()}
     finish(args, r.moves, warn, *r.rows, notes, st=st)
 
+def rebuild(st, p):
+    """(the OSD that gets the missing copy, running) of a degraded PG; (None, why) when it cannot move; (None, None)
+    when nothing is missing. Replicated: up minus acting; EC: the up OSD in a NONE slot of acting."""
+    pg, up, act, state = p["pgid"], p["up"], p["acting"], set(p["state"].split("+"))
+    if not state & {"degraded", "undersized"}:
+        return None, None
+    if state & {"peering", "unknown", "stale", "incomplete", "down"}:
+        return None, "peering, unknown, stale, incomplete or down"
+    pl = st.pools[pool_of(pg)]
+    if pl.get("type") == 3:
+        miss = act.count(NONE)
+        new = [u for u, a in zip(up, act) if u != a and u != NONE]
+    else:
+        miss = pl.get("size", len(up)) - len([a for a in act if a != NONE])
+        new = [u for u in up if u not in act and u != NONE]
+    if not miss:
+        return None, "recovering in place (acting = up): nothing to move"
+    if not new:
+        return None, "no OSD for the missing copy (a down OSD that is still in, or no CRUSH place)"
+    if len(new) > 1 or miss > 1:
+        return None, "more than one new OSD or missing copy"
+    if st.fd.get(pool_of(pg), "") is None:
+        return None, "CRUSH rule with more than one choose or take step"
+    return new[0], bool(state & {"backfilling", "recovering"})
+
+def degraded_plan(st, osds=None, targets=None, exclude=frozenset(), pool=None, tier_osds=None, max_in=2, max_use=85):
+    """Per OSD that gets rebuilds: keep the running ones, then waiting ones while it has at most max_in incoming
+    moves (backfills count) and stays below max_use; move the others to the OSD with the fewest incoming moves, then
+    the emptiest (same class and root, another host, failure domain). Existing copies never move."""
+    df, chunk, _, in_now, _, out_b, in_b, _ = load(st)
+    use = lambda o, b=0: 100 * (df[o]["kb_used"] * 1024 - out_b[o] + in_b[o] + b) / (df[o]["kb"] * 1024)
+    by, skip = {}, Counter()
+    for p in st.pgs:
+        if pool not in (None, pool_of(p["pgid"])) or tier_osds and not (set(p["up"]) | set(p["acting"])) - {NONE} <= tier_osds:
+            continue
+        n, run = rebuild(st, p)
+        if n is None:
+            if run:
+                skip[run] += 1
+        elif osds is None or n in osds:
+            by.setdefault(n, []).append((p, run))
+    add, new, gone, todo = Counter(), Counter(), Counter(), []
+    for n, rs in sorted(by.items()):
+        rs.sort(key=lambda r: (not r[1], r[0]["pgid"]))      # running first: they always stay
+        keep, others = len(rs), in_now[n] - len(rs)
+        while keep and not rs[keep - 1][1] and (others + keep > max_in or use(n, add[n]) >= max_use):
+            keep -= 1
+            todo.append((rs[keep][0], n)); add[n] -= chunk(rs[keep][0]); gone[n] += 1
+    moves, nowhere, slots, planned, busy = [], 0, {}, Counter(), Counter()
+    for p, n in sorted(todo, key=lambda x: x[0]["pgid"]):
+        b = chunk(p)
+        cands = sorted((t for t in df if df[t].get("kb") and t not in p["up"] and t not in exclude and not gone[t]
+                        and (targets is None or t in targets) and (tier_osds is None or t in tier_osds)
+                        and st.parent.get(t) != st.parent.get(n) and in_now[t] + new[t] < max_in and use(t, add[t] + b) < max_use),
+                       key=lambda t: (in_now[t] + new[t], use(t, add[t])))
+        pick = next(((t, m) for t in cands if (m := drain_move(st, p, n, t))), None)
+        if not pick:
+            nowhere += 1; add[n] += b; gone[n] -= 1     # it stays where it is
+            continue
+        t, (pairs, want) = pick
+        moves.append(new_move(st, p, n, t, b, pairs, want, slots, planned, busy))
+        moves[-1]["objs"] = 0                        # the copy is missing anyway: no new misplaced objects
+        add[t] += b; new[t] += 1
+    rows = {o: (100 * df[o]["kb_used"] / df[o]["kb"], use(o, add[o]), in_now[o], in_now[o] + new[o] - gone[o])
+            for o in {*new, *(n for n in gone if gone[n])}}
+    return SimpleNamespace(moves=moves, rows=rows, skip=skip, nowhere=nowhere,
+                           count=sum(map(len, by.values())), osds=len(by))
+
+def do_balance_degraded(args):
+    progress("# reading the cluster ...")
+    st = State(full=True, df=True)
+    progress()
+    moving_parts(st, args)
+    pool, tier_osds = pool_id(st, args.pool), tier_of(st, args.tier)
+    targets = osd_list(st, args.to, args.to_host_ids, args.tier)
+    if targets is not None:
+        targets = check_targets(st, targets)
+    args.max_misplaced = None                    # finish() reads it; a rebuild adds no misplaced objects
+    r = degraded_plan(st, st.resolve(args.osds) if args.osds else None, targets, excluded(st, args), pool, tier_osds,
+                      args.max_in, args.max_use)
+    print(c("1", f"# {plural(r.count, 'rebuild')} of a missing copy to {plural(r.osds, 'OSD')}: "
+                 f"{len(r.moves)} move to another OSD, the others stay")
+          + c("2", f"  (each OSD keeps its running rebuilds, then up to --max-in {args.max_in} incoming moves, "
+                   f"below --max-use {args.max_use:g}%)"))
+    if r.rows:
+        print(c("1", f"  {'OSD':<8} {'USE%':>5} → {'AFTER':<5} {'IN':>4} → {'AFTER':<5}") + c("2", "  IN: incoming moves, rebuilds and backfills"))
+    for o, (now, after, i, j) in sorted(r.rows.items(), key=lambda x: -x[1][1]):
+        print(f"  osd.{o:<4} {pct_c(now)} → {pct_c(after, '<5')} {i:>4} → {j:<5}")
+    warn = [f"# {plural(n, 'degraded PG')} skipped: {why}" for why, n in r.skip.items()]
+    if r.nowhere:
+        warn.append(f"# {plural(r.nowhere, 'rebuild')} found no other OSD (--max-in, --max-use, failure domain, --to): they stay")
+    finish(args, r.moves, warn, {}, {}, st=st)
+
 def count(cast):                                 # argparse type: a number, 0 or more
     def check(s):
         v = cast(s)
@@ -1693,6 +1802,20 @@ def main(argv=None):
                        help="stop planning above PCT %% misplaced (estimate; default no limit)")
         apply_opts(p)
         p.add_argument("-v", "--verbose", action="store_true", help="also show each PG, its ceph command and its undo")
+    helptext = "spread the rebuilds of missing copies over more OSDs; existing copies never move"
+    p = sub.add_parser("balance-degraded", help=helptext, description=helptext, epilog=NOTES["balance-degraded"], formatter_class=fmt)
+    p.add_argument("--osds", metavar="OSDS", help=f"only the rebuilds that go to these OSDs now (default: all): {to}")
+    p.add_argument("--to", metavar="OSDS", help=f"only these new OSDs (default: any of the class and root): {to}")
+    p.add_argument("--to-host-ids", metavar="IDS", help=f"the same, by host number: {hostids}")
+    p.add_argument("--exclude-osds", metavar="OSDS", help=f"never move a rebuild to these: {to}")
+    p.add_argument("--exclude-host-ids", metavar="IDS", help=f"the same, by host number: {hostids}")
+    p.add_argument("--tier", "--device-class", help="only PGs whose OSDs are all in this tier")
+    p.add_argument("--max-in", type=count(int), default=2, metavar="N",
+                   help="incoming moves an OSD may keep, running ones count (default 2)")
+    p.add_argument("--max-use", type=count(float), default=85, metavar="PCT",
+                   help="an OSD must stay below PCT %%USE after its rebuilds (default 85)")
+    apply_opts(p)
+    p.add_argument("-v", "--verbose", action="store_true", help="also show each PG, its ceph command and its undo")
     helptext = "empty OSDs for good: each PG moves once, then ceph orch osd rm --zap is fast"
     p = sub.add_parser("remove", help=helptext, description=helptext, epilog=NOTES["remove"], formatter_class=fmt)
     p.add_argument("osds", metavar="OSDS", help=f"the OSDs to empty: {to}")
@@ -1724,7 +1847,8 @@ def main(argv=None):
     elif args.cmd == "remap":
         args.arg, args.pool = (args.pg, args.src, args.dst), None
     try:
-        {"snapshot": do_snapshot, "check": do_check, "drain": do_drain, "balance": do_balance, "remove": do_remove}.get(args.cmd, do_plan)(args)
+        {"snapshot": do_snapshot, "check": do_check, "drain": do_drain, "balance": do_balance, "remove": do_remove,
+         "balance-degraded": do_balance_degraded}.get(args.cmd, do_plan)(args)
     except (KeyboardInterrupt, EOFError):
         sys.exit("\nstopped: commands printed above may have run, run again to see what is left")
 

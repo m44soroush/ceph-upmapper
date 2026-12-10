@@ -207,6 +207,20 @@ It moves clean PG shards off the fullest OSDs until every OSD is within the root
 (default 2). It is simple. [TheJJ's ceph-balancer](https://github.com/TheJJ/ceph-balancer) is better at this job:
 it knows about compression, supports rules with many steps, and keeps PG counts near the mgr balancer's target.
 
+### balance-degraded: spread the rebuilds of missing copies
+
+```bash
+ceph-upmapper balance-degraded                                # dry run: every rebuild of a missing copy
+ceph-upmapper balance-degraded --osds node11 --max-in 2 --apply
+```
+
+When a disk dies, each degraded PG rebuilds its missing copy on one new OSD. Sometimes many rebuilds go to the same
+few OSDs, for example after `ceph osd purge` lowers a host's weight, or after `cancel-backfill`. Then each OSD
+copies them one by one, and some OSDs get too full. `balance-degraded` keeps the running rebuilds and a few waiting
+ones on each OSD (`--max-in`, default 2 incoming moves; `--max-use`, default 85%), and moves the other waiting
+rebuilds to OSDs on other hosts: the ones with the fewest incoming moves, then the most free space. Existing copies
+never move; only the OSD that gets the missing copy changes, and the PG's other pins stay.
+
 ## Safety model
 
 - **Dry run by default.** Without `--apply` a command only shows the plan.
@@ -254,6 +268,7 @@ it knows about compression, supports rules with many steps, and keeps PG counts 
 | Show how far each backfill is | yes: `recovery-status` | no | partly | no | partly: `ceph -s` |
 | Set recovery speed | yes: `recovery-speed` | no | no | no | no |
 | Cancel backfill | yes | yes | yes | yes | no |
+| Spread the rebuilds of missing copies | yes: `balance-degraded` | partly: `remap` one PG by hand | no | no | no |
 | Undo a CRUSH change | partly: `snapshot`/`restore` | partly: export/import | no | partly | no |
 | Balance by bytes | yes (simple) | no | yes: its main job | no | no |
 | Balance by PG count | no | partly | partly | no | yes |
