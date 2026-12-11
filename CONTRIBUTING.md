@@ -15,7 +15,7 @@ for t in tests/test_*.py; do python3 -B "$t" || exit 1; done
 The tests use a fake cluster and need no Ceph. CI runs them on Python 3.9 to 3.13.
 
 To test on a real cluster, [lab/multi.sh](lab/multi.sh) starts a throw-away Ceph with 6 OSDs in one container, all
-in RAM. [lab/demo.sh](lab/demo.sh) records the demo GIFs in `docs/demo/` on that lab.
+in RAM. [lab/try.sh](lab/try.sh) starts it with PG moves already running; `lab/try.sh shell` opens a shell there. [lab/demo.sh](lab/demo.sh) records the demo GIFs in `docs/demo/` on that lab.
 
 ## Rules for the code
 

@@ -162,7 +162,7 @@ def fake(*a, timeout=120):
     a = " ".join(a)
     if a.startswith("config show-with-defaults osd."):
         asked.append(int(a.rsplit(".", 1)[1]))
-        return cfg(asked[-1]) + [{"name": k, "value": v} for k, v in applied.get(asked[-1], {}).items()]
+        return cfg(asked[-1]) + [{"name": k, "value": v, "source": src} for k, (v, src) in applied.get(asked[-1], {}).items()]
     if a.startswith("tell osd.") and a.endswith(" dump_recovery_reservations"):
         o = int(a.split()[1][4:])
         mx = limit.get(o, int({x["name"]: x["value"] for x in fake("config", "show-with-defaults", f"osd.{o}")}["osd_max_backfills"]))
@@ -213,17 +213,17 @@ check("unknown host: error", code and "unknown CRUSH bucket or OSD: h9" in str(c
 code, o, e = run("--osds", "3")
 check("only a down OSD: listed as skipped, nothing asked, no empty table", code == 0 and asked == [] and o.startswith("# skipped, down: osd.3"), o + e)
 
-code, o, e = run("set", "--all", "--sleep", "0.4", "--max-backfills", "2", "-v")
+code, o, e = run("set", "--all", "--sleep", "0.4", "--max-backfills", "2", "-v", "--persist")
 check("set dry run: wpq groups set the sleeps (degraded on osd.1) with no override, mclock skips them",
       code == 0 and "wpq osd.1 (1): set osd_max_backfills 2, osd_recovery_sleep 0.4, osd_recovery_sleep_degraded 0.4" in o
       and "wpq osd.0,2 (2): set osd_max_backfills 2, osd_recovery_sleep 0.4" in o
       and "mclock osd.4-5 (2): set osd_mclock_override_recovery_settings true, osd_max_backfills 2" in o
       and "sleep is not written to mclock OSDs" in o and "# 11 commands" in o
       and "ceph config set osd.1 osd_recovery_sleep_degraded 0.4" in o and "dry run" in o, o + e)
-code, o, e = run("reset", "--osds", "0-1")
+code, o, e = run("reset", "--osds", "0-1", "--persist")
 check("reset dry run: rm at osd.0, no change at osd.1, 1 command", code == 0 and "wpq osd.0 (1): rm osd_max_backfills" in o
       and "wpq osd.1 (1): no change" in o and "# 1 command\n" in o, o + e)
-code, o, e = run("slow", "--osds", "0", env={"CEPH_UPMAPPER_SPEED": ini("p.ini", "[slow]\nmax_backfills = 3\nmax_active = 1\n")})
+code, o, e = run("slow", "--osds", "0", "--persist", env={"CEPH_UPMAPPER_SPEED": ini("p.ini", "[slow]\nmax_backfills = 3\nmax_active = 1\n")})
 check("profile dry run: backfills 3 already at osd.0, only active", "wpq osd.0 (1): set osd_recovery_max_active 1\n" in o, o + e)
 
 # 7. apply: phases, asking, verify, the reset report of other sections
@@ -231,17 +231,20 @@ calls, fail = [], set()
 def fake_run_all(jobs, label, show=False):
     calls.append((label, [" ".join(j[1][2:]) for j in jobs]))
     for o, cmd in jobs:
-        if o not in fail and cmd[2] == "set":
-            applied.setdefault(int(o[4:]), {})[cmd[4]] = cmd[5]
+        op, k = sp.op_key(cmd)
+        if o not in fail and op == "set":
+            applied.setdefault(int(o[4:]), {})[k] = (cmd[-1], "override" if cmd[1] == "tell" else "mon")
+        elif o not in fail:
+            applied.get(int(o[4:]), {}).pop(k, None)
     return [(o, "failed") for o, _ in jobs if o in fail]
 sp.upmap.run_all = fake_run_all
 sp.time.sleep = lambda s: None
 answers = []
 sp.upmap.input = lambda q: answers.pop(0)     # ask() reads input() in upmap
-def go(*argv, answer=None, lim=None):
+def go(*argv, answer=None, lim=None, persist=True):
     calls.clear(); applied.clear(); limit.clear(); limit.update(lim or {})
     answers[:] = [answer] if answer else []
-    return run(*argv)
+    return run(*argv, *["--persist"] * persist)
 
 code, o, e = go("set", "--osds", "0,4", "--max-backfills", "2", "--apply", "--yes")
 check("set --apply: the override of the mclock OSD first, then the values; verify ok, exit 0",
@@ -281,6 +284,25 @@ code, o, e = go("reset", "--osds", "5")
 check("reset dry run with nothing at osd.N: still prints the other sections", "ceph config rm osd/host:h2 osd_max_backfills" in o
       and "# 0 commands" in o and calls == [], o)
 DUMP.pop()
+
+# 8. the default: runtime values with ceph tell (like injectargs); --persist above writes ceph config
+code, o, e = go("set", "--osds", "0", "--max-backfills", "2", "-v", persist=False)
+check("dry run: ceph tell osd.N config set, not ceph config", "ceph tell osd.0 config set osd_max_backfills 2" in o
+      and "ceph config set" not in o and calls == [], o)
+code, o, e = go("set", "--osds", "0,4", "--max-backfills", "2", "--apply", "--yes", persist=False)
+check("--apply: the override of the mclock OSD first, all with ceph tell; verify ok",
+      code == 0 and calls == [("override", [f"osd.4 config set {OV} true"]),
+                              ("values", ["osd.0 config set osd_max_backfills 2", "osd.4 config set osd_max_backfills 2"])]
+      and "# verify: ok" in o, (calls, o))
+code, o, e = run("--osds", "0")
+check("show: SET AT says runtime when a speed value came from ceph tell", o.splitlines()[1].split()[-1] == "runtime,osd/class:hdd,osd.N", o)
+code, o, e = run("reset", "--osds", "0", "-v")
+check("reset: ceph tell config unset of the runtime values; the config database values are listed, not removed",
+      "ceph tell osd.0 config unset osd_max_backfills" in o and "reset --persist removes those at osd.N" in o
+      and "ceph config rm osd.0 osd_max_backfills" in o, o)
+code, o, e = run("set", "--osds", "0", "--max-backfills", "2")
+check("set to the runtime value it already has: no change", "wpq osd.0 (1): no change" in o, o)
+applied.clear()
 for argv, want in ((["set", "--all"], "set needs --max-backfills"), (["reset"], "reset needs --device-class"),
                    (["--sleep", "1"], "--sleep is only for set"), (["set", "--all", "--max-active", "0"], "1 or more"),
                    (["--apply"], "show changes nothing"), (["--tier", "hdd", "--all"], "not allowed with")):

@@ -8,7 +8,8 @@ ceph-upmapper recovery-speed                              # the speed settings o
 ceph-upmapper recovery-speed slow --device-class hdd      # what profile [slow] would change (dry run)
 ceph-upmapper recovery-speed slow --device-class hdd --apply
 ceph-upmapper recovery-speed set --osds 3,5 --max-backfills 3 --apply
-ceph-upmapper recovery-speed reset --osds node13 --apply  # remove every speed key at osd.N of these OSDs
+ceph-upmapper recovery-speed reset --osds node13 --apply  # remove the runtime speed values of these OSDs
+ceph-upmapper recovery-speed slow --device-class hdd --persist --apply   # with ceph config: stays after a restart
 ```
 
 ![recovery-speed: show, a profile file, --apply with its check, show again](demo/speed.gif)
@@ -32,21 +33,35 @@ On a cluster with wpq and mclock OSDs, one profile sets the right keys for each:
 A cluster with both schedulers (for example after an upgrade) needs both kinds of keys. This command writes the
 right ones for each OSD.
 
+## Runtime values (default) or --persist
+
+| | default: runtime | `--persist` |
+|---|---|---|
+| How | `ceph tell osd.N config set` (like `injectargs`) | `ceph config set osd.N` |
+| OSD restart | the values are gone: the OSD is back to normal | the values stay |
+| Wins over | everything: `ceph.conf`, `ceph config`, masks | nothing above it: a runtime value, `ceph.conf`, or a value at `osd` or a mask can win |
+| Seen in `ceph config dump` | no; `show` marks it `runtime` in SET AT | yes |
+| `reset` | `ceph tell osd.N config unset` | `ceph config rm osd.N` |
+
+Runtime is the right choice for a change for the next hours (a drain, a recovery). Use `--persist` for a value
+that must stay. While a runtime value is set, a `ceph config set` of the same key does nothing on that OSD:
+`reset` it first. Both tested on Ceph 18.2.7 (set, reset, an OSD restart).
+
 ## Modes
 
 | Mode | What it does |
 |---|---|
 | `show` (default) | prints the settings each OSD really uses; OSDs with the same settings share one line |
-| `PROFILE` | the name of a profile from your INI file: sets its keys and removes the other speed keys at `osd.N` |
+| `PROFILE` | the name of a profile from your INI file: sets its keys and removes the other speed keys (runtime, or at `osd.N` with `--persist`) |
 | `set` | sets only the values given (`--max-backfills`, `--max-active`, `--sleep`, `--mclock-profile`); never removes |
-| `reset` | removes every speed key at `osd.N` of the chosen OSDs |
+| `reset` | removes the runtime speed values of the chosen OSDs (with `--persist`: every speed key at `osd.N`) |
 
 Choose the OSDs with `--device-class`, `--osds` or `--all` (the default of `show`). Down OSDs are skipped.
 
 `show` prints one line per group of OSDs with the same settings: OSDS (for example `osd.0-11,14 (13)`), SCHED
 (wpq or mclock), PROFILE (the mclock profile), OVERRIDE (`osd_mclock_override_recovery_settings`), BACKFILLS,
-ACTIVE/SLEEP (what the OSD really uses), and SET AT: the config sections that hold speed keys for these OSDs
-(`osd.N`, `osd`, `global`, a mask). All values come from each OSD (`config show-with-defaults`), not from
+ACTIVE/SLEEP (what the OSD really uses), and SET AT: `runtime` when a speed value was set with `ceph tell`, and
+the config sections that hold speed keys for these OSDs (`osd.N`, `osd`, `global`, a mask). All values come from each OSD (`config show-with-defaults`), not from
 `config dump`. The other modes print the same table first, then the plan.
 
 ## Profiles
@@ -71,8 +86,8 @@ All keys are optional. `max_backfills` and `max_active` are whole numbers, 1 or 
 more. `mclock_profile` is `balanced`, `high_client_ops` or `high_recovery_ops`. A section may not be called `show`,
 `set` or `reset`. The numbers above are only an example.
 
-A profile is an **exact state**: after `slow --apply`, the OSDs have exactly the keys of `[slow]` at `osd.N`, and
-no other speed key there. `set` only adds or changes.
+A profile is an **exact state**: after `slow --apply`, the OSDs have exactly the keys of `[slow]` (as runtime
+values, or at `osd.N` with `--persist`), and no other speed key there. `set` only adds or changes.
 
 ## What it writes, per OSD
 
@@ -89,9 +104,9 @@ Only the keys that OSD really reads:
 For example, `fast` (sleep 0) on a wpq hdd OSD writes 4 keys: backfills, max active, `osd_recovery_sleep 0`,
 `osd_recovery_sleep_hdd 0`. With a sleep above 0 it writes 3.
 
-It writes **only at `osd.N`**, never at `osd` or a mask. So new OSDs do not get the values, and you can see per
-OSD what was set. `reset` removes the override last. `reset` prints, but does not remove, speed keys set at `osd`,
-`global` or a mask.
+It writes **only per OSD** (a runtime value, or `osd.N`), never at `osd` or a mask. So new OSDs do not get the
+values, and you can see per OSD what was set. `reset` removes the override last. `reset` prints, but does not
+remove, speed keys in the config database that it did not write.
 
 ## The check after --apply
 

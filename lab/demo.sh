@@ -125,5 +125,9 @@ case "${1:-}" in
     asciinema rec --headless --window-size "$size" -i 2 -q --overwrite -c "$0 play $1" "docs/demo/$1.cast"
     agg --theme dracula --font-size 14 --idle-time-limit 2 --last-frame-duration 15 "docs/demo/$1.cast" "docs/demo/$1.gif" >/dev/null 2>&1
     ;;
+  lab)   # for lab/try.sh: the hero lab, no recording: the 3 fullest OSDs drain, slowly
+    setup
+    read -r GE GOAL < <(goal 3)
+    lab sh python3 /repo/dist/ceph-upmapper drain --device-class hdd --usage-ge "$GE" --goal "$GOAL" --apply --yes >/dev/null ;;
   *) echo "usage: lab/demo.sh hero | drain | remove | speed | speed-mclock | degraded" >&2; exit 1 ;;
 esac

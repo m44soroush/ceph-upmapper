@@ -5,7 +5,8 @@ HELP = f"""examples:
   {NAME} recovery-speed                              # the speed settings of every OSD
   {NAME} recovery-speed slow --device-class hdd      # what profile [slow] would change (dry run)
   {NAME} recovery-speed set --osds 3,5 --max-backfills 3 --apply
-  {NAME} recovery-speed reset --osds node13 --apply  # remove every speed key at osd.N of these OSDs
+  {NAME} recovery-speed reset --osds node13 --apply  # remove the runtime speed values of these OSDs
+  {NAME} recovery-speed slow --device-class hdd --persist --apply   # with ceph config: stays after a restart
 
 PROFILE is a section of an INI file, the first one found of: $CEPH_UPMAPPER_SPEED,
 ~/.config/{NAME}/speed.ini, /etc/{NAME}/speed.ini. Keys (all optional):
@@ -14,8 +15,11 @@ PROFILE is a section of an INI file, the first one found of: $CEPH_UPMAPPER_SPEE
   max_active = 1
   sleep = 0.4
   mclock_profile = high_client_ops
-A profile is an exact state: it sets its keys and removes the other speed keys at osd.N. set only adds.
-It writes only at osd.N (never at osd or a mask), so new OSDs do not get the values. Down OSDs are skipped.
+By default it sets runtime values, like injectargs: ceph tell osd.N config set. They win over ceph.conf and
+ceph config, and are gone when the OSD restarts. --persist writes ceph config set osd.N instead: it stays after a
+restart, but a runtime value, ceph.conf or a value at osd or a mask can win over it.
+A profile is an exact state: it sets its keys and removes the other speed keys (runtime, or at osd.N with --persist).
+set only adds. It writes only per OSD (never at osd or a mask), so new OSDs do not get the values. Down OSDs are skipped.
 wpq OSDs get the sleep (sleep 0 = osd_recovery_sleep 0 and the _hdd, _ssd or _hybrid key of the OSD's disk 0: the
 plain 0 means "use that key"), mclock OSDs the mclock profile (mclock ignores sleeps). mclock OSDs also get
 osd_mclock_override_recovery_settings true with backfills or max active (without it mclock removes them).
@@ -25,7 +29,7 @@ Ceph 19+ also gets the osd_recovery_sleep_degraded keys.
 --concurrency at a time; reset removes the override last. After 10 s it reads the OSDs again and prints each one
 whose value, or real backfill limit (dump_recovery_reservations), is not the wanted one: exit 1. A value in
 ceph.conf wins over ceph config set: verify shows it as "source: file". reset prints, but does not remove, speed
-keys set at osd, global or a mask. Cost: each ceph call takes about 0.1 s (a python process), so 1000 OSDs with
+keys in the config database that it did not write. Cost: each ceph call takes about 0.1 s (a python process), so 1000 OSDs with
 4 keys are about 7000 calls, about 1 min at 16 at a time on a host with enough free CPUs.
 """
 KEYS = ["osd_mclock_override_recovery_settings", "osd_max_backfills", "osd_recovery_max_active",
@@ -121,6 +125,16 @@ def changes(mode, sched, now, degraded, given, kind=""):
     return to_set, [k for k in KEYS if k in now and k not in want] if mode == "profile" else []
 
 
+def command(persist, o, op, k, v=None):   # op = set or rm, of one key of osd.o
+    if persist:
+        return ["ceph", "config", op, f"osd.{o}", k] + [v] * (v is not None)
+    return ["ceph", "tell", f"osd.{o}", "config", "set" if op == "set" else "unset", k] + [v] * (v is not None)
+
+
+def op_key(cmd):         # (set or rm, key) of a command made by command()
+    return ("set" if cmd[4] == "set" else "rm", cmd[5]) if cmd[1] == "tell" else (cmd[2], cmd[4])
+
+
 def span(ids):           # [0, 1, 2, 5] -> "osd.0-2,5 (4)"
     runs = []
     for i in sorted(ids):
@@ -146,6 +160,8 @@ def parse(argv):
     ap.add_argument("--max-active", metavar="N", help="set: osd_recovery_max_active")
     ap.add_argument("--sleep", metavar="SEC", help="set: the recovery sleep of wpq OSDs")
     ap.add_argument("--mclock-profile", metavar="P", help=f"set: the profile of mclock OSDs ({'|'.join(PROFILES)})")
+    ap.add_argument("--persist", action="store_true",
+                    help="write with ceph config set osd.N: stays after an OSD restart (default: ceph tell, a runtime value)")
     ap.add_argument("--apply", action="store_true", help="make the change (default: only show the plan)")
     ap.add_argument("--yes", action="store_true", help="do not ask before --apply")
     ap.add_argument("--concurrency", type=upmap.count(int), default=16, metavar="N",
@@ -196,9 +212,12 @@ def run(a):
 
     def read(o):         # show-with-defaults lists every option (plain "config show" skips the defaults)
         cfg = status.ceph("config", "show-with-defaults", f"osd.{o}", timeout=30)
-        return (o, {x.get("name"): x.get("value") for x in cfg}) if isinstance(cfg, list) else None
+        return (o, cfg) if isinstance(cfg, list) else None
     status.status(f"reading the settings of {len(ids) - len(down)} OSDs ...")
-    cfg = dict(status.parallel(read, [o for o in ids if o not in down]))
+    raw = dict(status.parallel(read, [o for o in ids if o not in down]))
+    cfg = {o: {x.get("name"): x.get("value") for x in v} for o, v in raw.items()}
+    runtime = {o: {x.get("name"): x.get("value") for x in v if x.get("source") == "override" and x.get("name") in KEYS}
+               for o, v in raw.items()}       # set with ceph tell (or injectargs): gone at the next restart
     status.status()
     parent = {ch: n["id"] for n in tree["nodes"] for ch in n.get("children", [])}
 
@@ -213,9 +232,9 @@ def run(a):
                 and e.get("device_class", nodes[o].get("device_class")) == nodes[o].get("device_class")
                 and (not e.get("location_type") or (e["location_type"], e.get("location_value")) in anc)]
 
-    def set_at(o):       # the config sections that hold our keys for this OSD
-        return ",".join(dict.fromkeys(who({**e, "section": "osd.N"} if e["section"] == f"osd.{o}" else e)
-                                      for e in found(o))) or "-"
+    def set_at(o):       # runtime, and the config sections that hold our keys for this OSD
+        return ",".join(["runtime"] * bool(runtime.get(o)) + list(dict.fromkeys(
+            who({**e, "section": "osd.N"} if e["section"] == f"osd.{o}" else e) for e in found(o)))) or "-"
 
     sched = {o: "mclock" if (x.get("osd_op_queue") or "mclock_scheduler") == "mclock_scheduler" else x["osd_op_queue"]
              for o, x in cfg.items()}
@@ -245,17 +264,17 @@ def run(a):
     plan, jobs, want = {}, [], {}
     for o, x in sorted(cfg.items()):
         now = {e["name"]: e.get("value") for e in dump if e.get("section") == f"osd.{o}" and not e.get("mask")
-               and e.get("name") in KEYS}
+               and e.get("name") in KEYS} if a.persist else runtime[o]
         to_set, to_rm = changes(mode, sched[o], now, "osd_recovery_sleep_degraded" in x, given, disk(rot.get(o, ("null", "null"))))
         plan.setdefault((sched[o], tuple(to_set.items()), tuple(to_rm)), []).append(o)
-        jobs += [(f"osd.{o}", ["ceph", "config", "set", f"osd.{o}", k, v]) for k, v in to_set.items()]
-        jobs += [(f"osd.{o}", ["ceph", "config", "rm", f"osd.{o}", k]) for k in to_rm]
+        jobs += [(f"osd.{o}", command(a.persist, o, "set", k, v)) for k, v in to_set.items()]
+        jobs += [(f"osd.{o}", command(a.persist, o, "rm", k)) for k in to_rm]
         if to_set or to_rm:
             want[o] = to_set
     # the override first (mclock removes osd_max_backfills without it), its rm last
     ov = KEYS[0]
-    phases = [[j for j in jobs if ov in j[1] and j[1][2] == "set"], [j for j in jobs if ov not in j[1]],
-              [j for j in jobs if ov in j[1] and j[1][2] == "rm"]]
+    phases = [[j for j in jobs if op_key(j[1]) == ("set", ov)], [j for j in jobs if op_key(j[1])[1] != ov],
+              [j for j in jobs if op_key(j[1]) == ("rm", ov)]]
     cmds = [j[1] for p in phases for j in p]
     print()
     for (s, to_set, to_rm), osds in sorted(plan.items(), key=lambda kv: kv[1][0]):
@@ -270,9 +289,10 @@ def run(a):
         print("\n".join(" ".join(x) for x in cmds))
     print(c("1", f"# {upmap.plural(len(cmds), 'command')}"))
     other = dict.fromkeys(f"ceph config rm {who(e)} {e['name']}" for o in cfg for e in found(o)
-                          if mode == "reset" and who(e) != f"osd.{o}")
+                          if mode == "reset" and (who(e) != f"osd.{o}" or not a.persist))
     if other:
-        print(c("33", "# not removed (speed writes only osd.N; other OSDs may use these), to remove them by hand:"))
+        print(c("33", "# still in the config database, not removed (" + ("speed writes only osd.N; other OSDs may use these"
+                if a.persist else "reset --persist removes those at osd.N") + "), to remove them by hand:"))
         print("\n".join(other))
     if cmds and not a.apply:
         print(c("33", "# dry run: add --apply to run it (-v shows each command)"))
@@ -294,7 +314,7 @@ def run(a):
         if not isinstance(cf, list) or not isinstance(res, dict):
             return o, ["no answer to config show-with-defaults or dump_recovery_reservations"]
         x, src = {e.get("name"): e.get("value") for e in cf}, {e.get("name"): e.get("source") for e in cf}
-        bad = [f"{k} is {x.get(k)}" + (f" (source: {src[k]})" if src.get(k) not in (None, "mon") else "")
+        bad = [f"{k} is {x.get(k)}" + (f" (source: {src[k]})" if src.get(k) not in (None, "mon") and not (src[k] == "override" and not a.persist) else "")
                + f", wanted {v}" for k, v in want[o].items() if not same(x.get(k), v)]
         mx = [(res.get(f"{s}_reservations") or {}).get("max_allowed") for s in ("local", "remote")]
         if not all(same(str(m), x.get("osd_max_backfills")) for m in mx):
