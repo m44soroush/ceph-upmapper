@@ -121,18 +121,28 @@ home = os.path.join(d, "home")
 ini("home/.config/ceph-upmapper/speed.ini", "[slow]\nmax_backfills = 1\nsleep = 0.40\n[fast]\nmax_active = 3\nsleep = 0\n")
 envf = ini("env.ini", "[slow]\nmax_backfills = 2\n")
 check("paths in order", sp.paths()[1:] == ["~/.config/ceph-upmapper/speed.ini", "/etc/ceph-upmapper/speed.ini"])
-check("~/.config file is read, values normalized", prof("slow", home=home)[0] == {"max_backfills": "1", "sleep": "0.4"})
-check("$CEPH_UPMAPPER_SPEED comes first", prof("slow", {"CEPH_UPMAPPER_SPEED": envf}, home)[0] == {"max_backfills": "2"})
+check("~/.config file is read, values normalized; its [slow] replaces the built-in one",
+      prof("slow", home=home)[0] == ({"max_backfills": "1", "sleep": "0.4"}, {}))
+check("$CEPH_UPMAPPER_SPEED comes first", prof("slow", {"CEPH_UPMAPPER_SPEED": envf}, home)[0] == ({"max_backfills": "2"}, {}))
 check("$CEPH_UPMAPPER_SPEED missing: the next file is used", prof("fast", {"CEPH_UPMAPPER_SPEED": d + "/nope.ini"}, home)[0]
-      == {"max_active": "3", "sleep": "0"})
+      == ({"max_active": "3", "sleep": "0"}, {}))
+check("no file: the built-in slow and fast", prof("slow")[0] == (sp.BUILTIN["slow"], {}) and prof("fast")[0] == (sp.BUILTIN["fast"], {}))
+cls = ini("cls.ini", "[slow]\nmax_backfills = 2\n[slow:ssd]\nsleep = 0.10\n[fast:hdd]\nmax_active = 5\n[slower]\nsleep = 1\n")
+check("[slow:ssd] gives the ssd values; [slower] is not a class section of slow",
+      prof("slow", {"CEPH_UPMAPPER_SPEED": cls})[0] == ({"max_backfills": "2"}, {"ssd": {"sleep": "0.1"}}))
+check("a class section on a built-in profile", prof("fast", {"CEPH_UPMAPPER_SPEED": cls})[0] == (sp.BUILTIN["fast"], {"hdd": {"max_active": "5"}}))
+p, err = prof("slow:ssd", {"CEPH_UPMAPPER_SPEED": cls})
+check("a class section is not a profile name", p is None and "unknown command or profile: slow:ssd" in err and "slower" in err, err)
 p, err = prof("medium", home=home)
 check("unknown profile: error lists the profiles and the files", p is None and "slow, fast" in err and "/etc/ceph-upmapper/speed.ini" in err
       and "$CEPH_UPMAPPER_SPEED (not set)" in err, err)
-p, err = prof("slow")
-check("no file: error says so and lists the files", p is None and "no profile file found" in err and "~/.config/ceph-upmapper/speed.ini" in err, err)
+p, err = prof("medium")
+check("no file: error lists the built-in profiles and the files", p is None and "no profile file found" in err
+      and "built in: slow, fast" in err and "~/.config/ceph-upmapper/speed.ini" in err, err)
 for text, want in (("[reset]\nmax_backfills = 1\n", "[reset] is a command name"), ("[slow]\nbackfills = 1\n", "unknown key backfills"),
                    ("[slow]\nsleep = fast\n", "sleep = fast"), ("max_backfills = 1\n", "no section headers"),
-                   ("[slow]\nmclock_profile = custom\n", "must be one of")):
+                   ("[slow]\nmclock_profile = custom\n", "must be one of"), ("[reset:ssd]\nsleep = 1\n", "[reset:ssd] is a command name"),
+                   ("[:ssd]\nsleep = 1\n", "a class section is [PROFILE:CLASS]"), ("[slow:]\nsleep = 1\n", "a class section is")):
     p, err = prof("slow", {"CEPH_UPMAPPER_SPEED": ini("bad.ini", text)})
     check(f"bad file ({want}): error", p is None and want in err, err)
 
@@ -190,11 +200,12 @@ code, o, e = run()
 check("speed alone = show --all: down osd.3 skipped and never asked", code == 0 and sorted(asked) == [0, 1, 2, 4, 5]
       and "# skipped, down: osd.3 (1)" in o, o + e)
 rows = o.splitlines()
-check("show: header and one line per group", rows[0].split() == ["OSDS", "SCHED", "PROFILE", "OVERRIDE", "BACKFILLS", "ACTIVE/SLEEP", "SET", "AT"]
-      and rows[1].split() == ["osd.0", "(1)", "wpq", "-", "false", "3", "3/0.2", "osd/class:hdd,osd.N"]
-      and rows[2].split() == ["osd.1-2", "(2)", "wpq", "-", "false", "1", "3/0.2", "osd/class:hdd"]
-      and rows[3].split() == ["osd.4", "(1)", "mclock", "custom", "false", "1", "mclock", "osd/host:h2"]
-      and rows[4].split() == ["osd.5", "(1)", "mclock", "balanced", "false", "1", "mclock", "osd/host:h2"], o)
+check("show: header and one line per group; OVERRIDE and SLEEP are - where they do not apply",
+      rows[0].split() == ["OSDS", "SCHED", "PROFILE", "OVERRIDE", "BACKFILLS", "ACTIVE", "SLEEP", "SET", "AT"]
+      and rows[1].split() == ["osd.0", "(1)", "wpq", "-", "-", "3", "3", "0.2", "osd/class:hdd,osd.N"]
+      and rows[2].split() == ["osd.1-2", "(2)", "wpq", "-", "-", "1", "3", "0.2", "osd/class:hdd"]
+      and rows[3].split() == ["osd.4", "(1)", "mclock", "custom", "false", "1", "mclock", "-", "osd/host:h2"]
+      and rows[4].split() == ["osd.5", "(1)", "mclock", "balanced", "false", "1", "mclock", "-", "osd/host:h2"], o)
 check("show: note for the custom profile", "PROFILE custom" in o)
 
 def ids(*argv, env=None):
@@ -225,6 +236,18 @@ check("reset dry run: rm at osd.0, no change at osd.1, 1 command", code == 0 and
       and "wpq osd.1 (1): no change" in o and "# 1 command\n" in o, o + e)
 code, o, e = run("slow", "--osds", "0", "--persist", env={"CEPH_UPMAPPER_SPEED": ini("p.ini", "[slow]\nmax_backfills = 3\nmax_active = 1\n")})
 check("profile dry run: backfills 3 already at osd.0, only active", "wpq osd.0 (1): set osd_recovery_max_active 1\n" in o, o + e)
+code, o, e = run("slow", "--all", "--persist", env={"CEPH_UPMAPPER_SPEED": ini("c.ini",
+                 "[slow]\nmax_backfills = 1\n[slow:hdd]\nmax_backfills = 2\n[slow:nvme]\nmax_backfills = 9\n")})
+check("class sections: hdd OSDs get 2, the others 1; [slow:nvme] (no such OSD) is skipped",
+      code == 0 and "wpq osd.0-2 (3): set osd_max_backfills 2\n" in o and f"mclock osd.4-5 (2): set {OV} true, osd_max_backfills 1\n" in o, o + e)
+code, o, e = run("slow", "--all", env={"CEPH_UPMAPPER_SPEED": ini("c2.ini", "[slow]\nsleep = 1\n[slow:ssd]\nsleep = 2\n[slow:fast]\nsleep = 3\n")})
+check("an OSD in two class sections (ssd and its CEPH_TIERS name fast): error", code == 1 and "osd.4 is in two class sections" in e, (code, o, e))
+code, o, e = run("slow", "--all", "--persist")
+check("built-in slow on wpq and mclock: no 'not written' notes (they are for set)", code == 0
+      and "not written" not in o and "mclock osd.4-5 (2): set " in o, o + e)
+code, o, e = run("fast", "--osds", "0", "--persist")
+check("built-in fast with no file: sleep 0 and the hdd typed key", code == 0
+      and "wpq osd.0 (1): set osd_recovery_sleep 0, osd_recovery_sleep_hdd 0; rm osd_max_backfills" in o, o + e)
 
 # 7. apply: phases, asking, verify, the reset report of other sections
 calls, fail = [], set()

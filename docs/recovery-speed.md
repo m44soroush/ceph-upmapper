@@ -5,8 +5,9 @@ OSDs really use the new values.
 
 ```bash
 ceph-upmapper recovery-speed                              # the speed settings of every OSD
-ceph-upmapper recovery-speed slow --device-class hdd      # what profile [slow] would change (dry run)
+ceph-upmapper recovery-speed slow --device-class hdd      # what profile slow would change (dry run)
 ceph-upmapper recovery-speed slow --device-class hdd --apply
+ceph-upmapper recovery-speed fast --osds node13 --apply   # no recovery sleep: Ceph's own limits
 ceph-upmapper recovery-speed set --osds 3,5 --max-backfills 3 --apply
 ceph-upmapper recovery-speed reset --osds node13 --apply  # remove the runtime speed values of these OSDs
 ceph-upmapper recovery-speed slow --device-class hdd --persist --apply   # with ceph config: stays after a restart
@@ -52,22 +53,34 @@ that must stay. While a runtime value is set, a `ceph config set` of the same ke
 | Mode | What it does |
 |---|---|
 | `show` (default) | prints the settings each OSD really uses; OSDs with the same settings share one line |
-| `PROFILE` | the name of a profile from your INI file: sets its keys and removes the other speed keys (runtime, or at `osd.N` with `--persist`) |
+| `PROFILE` | `slow`, `fast`, or a profile from your INI file: sets its keys and removes the other speed keys (runtime, or at `osd.N` with `--persist`) |
 | `set` | sets only the values given (`--max-backfills`, `--max-active`, `--sleep`, `--mclock-profile`); never removes |
 | `reset` | removes the runtime speed values of the chosen OSDs (with `--persist`: every speed key at `osd.N`) |
 
 Choose the OSDs with `--device-class`, `--osds` or `--all` (the default of `show`). Down OSDs are skipped.
 
 `show` prints one line per group of OSDs with the same settings: OSDS (for example `osd.0-11,14 (13)`), SCHED
-(wpq or mclock), PROFILE (the mclock profile), OVERRIDE (`osd_mclock_override_recovery_settings`), BACKFILLS,
-ACTIVE/SLEEP (what the OSD really uses), and SET AT: `runtime` when a speed value was set with `ceph tell`, and
+(wpq or mclock), PROFILE (the mclock profile), OVERRIDE (`osd_mclock_override_recovery_settings`, mclock only),
+BACKFILLS, ACTIVE and SLEEP (what the OSD really uses; `mclock` when mclock decides, `-` when it does not apply), and
+SET AT: `runtime` when a speed value was set with `ceph tell`, and
 the config sections that hold speed keys for these OSDs (`osd.N`, `osd`, `global`, a mask). All values come from each OSD (`config show-with-defaults`), not from
 `config dump`. The other modes print the same table first, then the plan.
 
 ## Profiles
 
-There are no built-in profiles. You write them in an INI file, the first one found of `$CEPH_UPMAPPER_SPEED`,
-`~/.config/ceph-upmapper/speed.ini`, `/etc/ceph-upmapper/speed.ini`:
+Two profiles are built in:
+
+| Profile | wpq OSDs | mclock OSDs |
+|---|---|---|
+| `slow` | backfills 1, max active 1, sleep 0.4 | backfills 1, max active 1, `high_client_ops` |
+| `fast` | sleep 0 (backfills and max active: your config, or Ceph's default) | `high_recovery_ops` |
+
+`fast` does not set max active: Ceph's default is 3 on hdd and 10 on ssd, and one number for both would slow the
+ssd OSDs down.
+
+Add your own, or change these, in an INI file, the first one found of `$CEPH_UPMAPPER_SPEED`,
+`~/.config/ceph-upmapper/speed.ini`, `/etc/ceph-upmapper/speed.ini`. A section with the name of a built-in profile
+replaces it:
 
 ```ini
 [slow]
@@ -81,6 +94,23 @@ max_backfills = 1
 max_active = 3
 sleep = 0
 ```
+
+A `[PROFILE:CLASS]` section changes some keys for the OSDs of one device class (or a `CEPH_TIERS` name). The
+OSDs of that class get the keys of `[PROFILE]` with these on top; the other OSDs get `[PROFILE]`:
+
+```ini
+[setup]
+max_backfills = 1
+max_active = 1
+sleep = 0.4
+
+[setup:nvme]
+sleep = 1.0
+```
+
+`recovery-speed setup --all --apply` gives the nvme OSDs a sleep of 1.0 and all others 0.4. A class section works on a
+built-in profile too (`[fast:ssd]`). A class that no OSD has is skipped, so one file can serve many clusters. An OSD
+in two class sections (a class and a `CEPH_TIERS` name of it) is an error.
 
 All keys are optional. `max_backfills` and `max_active` are whole numbers, 1 or more. `sleep` is seconds, 0 or
 more. `mclock_profile` is `balanced`, `high_client_ops` or `high_recovery_ops`. A section may not be called `show`,

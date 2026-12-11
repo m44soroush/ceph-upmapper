@@ -8,13 +8,13 @@ Commands:
 - `recovery-status`: the PG moves of each OSD, how far each backfill is (from `last_backfill`), slots, waits, `--eta`.
 - `remove`: empty OSDs for good, each PG moves once; Ctrl-C menu and resume after `kill -9`.
 - `drain`: move clean PGs off full OSDs (`--usage-ge`, `--goal`) or off `--from` OSDs and hosts, by real %USE.
-- `recovery-speed`: show, set or reset the recovery speed per OSD, for wpq and mclock, from profiles in an INI file;
-  checks the result after `--apply`.
+- `recovery-speed`: show, set or reset the recovery speed per OSD, for wpq and mclock. Built-in profiles `slow` and
+  `fast`; your own in an INI file, with other values per device class (`[slow:ssd]`).
 - `cancel-backfill`, `keep`: stop moves; `--exclude-backfilling` leaves running backfills alone.
 - `snapshot`, `restore`: save every PG's up set and put PGs back after a CRUSH change.
 - `remap`: move one shard of one PG; without TO it picks the target.
 - `check`: count moves into and outside `--to`.
-- Common: `--device-class` (also `--device-class`) is a CRUSH device class or a `CEPH_TIERS` name; OSD lists (`--osds`,
+- Common: `--device-class` (also `--tier`) is a CRUSH device class or a `CEPH_TIERS` name; OSD lists (`--osds`,
   `--from`, `--to`, ...) take ids, ranges and any CRUSH bucket name.
 - `balance`: even out the %USE of a device class.
 - `balance-degraded`: move waiting rebuilds of missing copies off crowded OSDs; existing copies never move.
@@ -31,6 +31,7 @@ Fixes and changes from the old private scripts:
   mclock OSDs (`fast` on a wpq hdd OSD: 4 keys, was 7).
 - `recovery-speed`: a sleep of 0 also writes `osd_recovery_sleep 0` at `osd.N`; before, a sleep set at `osd` still
   won (found while recording the demo).
+- `recovery-speed` show: ACTIVE and SLEEP are two columns; OVERRIDE is `-` on wpq OSDs.
 - Never pick a target outside the CRUSH rule's `take` bucket (the mon would drop the PG's whole upmap entry).
 - Stop when the mgr balancer is on in upmap mode; `remove` and `balance` stop while a pool's pg_num changes,
   the other commands warn.

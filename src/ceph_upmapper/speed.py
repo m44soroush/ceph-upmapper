@@ -3,35 +3,27 @@ from . import NAME, status, upmap
 
 HELP = f"""examples:
   {NAME} recovery-speed                              # the speed settings of every OSD
-  {NAME} recovery-speed slow --device-class hdd      # what profile [slow] would change (dry run)
+  {NAME} recovery-speed slow --device-class hdd      # what profile slow would change (dry run)
+  {NAME} recovery-speed slow --device-class hdd --apply
+  {NAME} recovery-speed fast --osds node13 --apply   # no recovery sleep: Ceph's own limits
   {NAME} recovery-speed set --osds 3,5 --max-backfills 3 --apply
   {NAME} recovery-speed reset --osds node13 --apply  # remove the runtime speed values of these OSDs
-  {NAME} recovery-speed slow --device-class hdd --persist --apply   # with ceph config: stays after a restart
 
-PROFILE is a section of an INI file, the first one found of: $CEPH_UPMAPPER_SPEED,
-~/.config/{NAME}/speed.ini, /etc/{NAME}/speed.ini. Keys (all optional):
+Built-in profiles: slow (backfills 1, max active 1, sleep 0.4, mclock high_client_ops) and fast (sleep 0, mclock
+high_recovery_ops). Add or change profiles in an INI file, the first one found of $CEPH_UPMAPPER_SPEED,
+~/.config/{NAME}/speed.ini, /etc/{NAME}/speed.ini. [PROFILE:CLASS] changes keys for one device class:
   [slow]
   max_backfills = 1
   max_active = 1
   sleep = 0.4
   mclock_profile = high_client_ops
-By default it sets runtime values, like injectargs: ceph tell osd.N config set. They win over ceph.conf and
-ceph config, and are gone when the OSD restarts. --persist writes ceph config set osd.N instead: it stays after a
-restart, but a runtime value, ceph.conf or a value at osd or a mask can win over it.
-A profile is an exact state: it sets its keys and removes the other speed keys (runtime, or at osd.N with --persist).
-set only adds. It writes only per OSD (never at osd or a mask), so new OSDs do not get the values. Down OSDs are skipped.
-wpq OSDs get the sleep (sleep 0 = osd_recovery_sleep 0 and the _hdd, _ssd or _hybrid key of the OSD's disk 0: the
-plain 0 means "use that key"), mclock OSDs the mclock profile (mclock ignores sleeps). mclock OSDs also get
-osd_mclock_override_recovery_settings true with backfills or max active (without it mclock removes them).
-Ceph 19+ also gets the osd_recovery_sleep_degraded keys.
---device-class (or --tier): a CRUSH device class, or your own name for one from CEPH_TIERS="fast=ssd,big=hdd".
---apply asks first (not with --yes), sets the override where it is not true, then sends the values, --concurrency
-at a time; reset removes the override last. ceph tell answers after the OSD has the value, so that is all. With
---persist it waits 5 s after the override, and after 10 s it reads the OSDs again and prints each one whose value,
-or real backfill limit (dump_recovery_reservations), is not the wanted one: exit 1 (ceph.conf or a runtime value
-can win over ceph config set; verify shows its source). reset prints, but does not remove, speed
-keys in the config database that it did not write. Cost: each ceph call takes about 0.1 s (a python process), so 1000 OSDs with
-4 keys are about 7000 calls, about 1 min at 16 at a time on a host with enough free CPUs.
+  [slow:ssd]
+  sleep = 0.1
+A profile is an exact state: it also removes the speed keys it does not set. set only adds or changes.
+Values are runtime, like injectargs (ceph tell osd.N config set): gone when the OSD restarts. --persist writes
+ceph config set osd.N: it stays, but ceph.conf or a runtime value wins over it (then it says so).
+wpq OSDs get the sleep, mclock OSDs the mclock profile.
+More: https://github.com/m44soroush/ceph-upmapper/blob/main/docs/recovery-speed.md
 """
 KEYS = ["osd_mclock_override_recovery_settings", "osd_max_backfills", "osd_recovery_max_active",
         "osd_recovery_sleep", "osd_recovery_sleep_hdd", "osd_recovery_sleep_ssd", "osd_recovery_sleep_hybrid",
@@ -40,6 +32,8 @@ KEYS = ["osd_mclock_override_recovery_settings", "osd_max_backfills", "osd_recov
 VALUES = ("max_backfills", "max_active", "sleep", "mclock_profile")       # profile keys and set options
 PROFILES = ("balanced", "high_client_ops", "high_recovery_ops")
 RESERVED = ("show", "set", "reset")
+BUILTIN = {"slow": {"max_backfills": "1", "max_active": "1", "sleep": "0.4", "mclock_profile": "high_client_ops"},
+           "fast": {"sleep": "0", "mclock_profile": "high_recovery_ops"}}   # an INI section of the same name replaces one
 
 
 def paths():
@@ -64,7 +58,8 @@ def value(key, s):
 
 
 def profile(name):
-    """{key: value} of [name] in the first profile file found; exits with the files and names when it is not there."""
+    """(values, {class: values}) of a profile: [name] of the first profile file found, else the built-in one, and
+    its [name:CLASS] sections; exits with the files and names when there is no such profile."""
     path = next((os.path.expanduser(p) for p in paths() if p and os.path.isfile(os.path.expanduser(p))), None)
     cp = configparser.ConfigParser(interpolation=None)
     try:
@@ -72,8 +67,11 @@ def profile(name):
     except (configparser.Error, OSError, UnicodeDecodeError) as e:
         status.die(f"{path}: {e}")
     for sec in cp.sections():
-        if sec in RESERVED:
+        base, _, cls = sec.partition(":")
+        if base in RESERVED:
             status.die(f"{path}: [{sec}] is a command name, not a profile name")
+        if ":" in sec and not (base and cls):
+            status.die(f"{path}: [{sec}]: a class section is [PROFILE:CLASS]")
         for k, v in cp[sec].items():
             if k not in VALUES:
                 status.die(f"{path} [{sec}]: unknown key {k} (keys: {', '.join(VALUES)})")
@@ -81,11 +79,17 @@ def profile(name):
                 value(k, v)
             except ValueError as e:
                 status.die(f"{path} [{sec}] {k} = {v}: {e or 'not a number'}")
-    if name not in cp.sections():
+    read = lambda sec: {k: value(k, v) for k, v in cp[sec].items()}
+    if ":" not in name and name in cp.sections():
+        values = read(name)
+    elif name in BUILTIN:
+        values = dict(BUILTIN[name])
+    else:
         looked = ", ".join(p or "$CEPH_UPMAPPER_SPEED (not set)" for p in paths())
-        found = f"profiles in {path}: {', '.join(cp.sections()) or 'none'}" if path else "no profile file found"
-        status.die(f"unknown command or profile: {name} ({found}; files: {looked})")
-    return {k: value(k, v) for k, v in cp[name].items()}
+        own = [x for x in cp.sections() if ":" not in x and x not in BUILTIN]
+        found = f"in {path}: {', '.join(own) or 'none'}" if path else "no profile file found"
+        status.die(f"unknown command or profile: {name} (built in: {', '.join(BUILTIN)}; {found}; files: {looked})")
+    return values, {sec.partition(":")[2]: read(sec) for sec in cp.sections() if sec.startswith(name + ":")}
 
 
 def same(a, b):          # a value from config dump (the mon writes 0.4 as 0.400000) and ours
@@ -197,7 +201,7 @@ def main(argv):
 
 def run(a):
     mode = a.action if a.action in RESERVED else "profile"
-    given = profile(a.action) if mode == "profile" else a.given
+    given, by_class = profile(a.action) if mode == "profile" else (a.given, {})
     upmap.COLOR = upmap.COLOR and not a.no_color
     c = upmap.c
     tree = status.ceph("osd", "tree") or status.die("ceph osd tree failed")
@@ -205,6 +209,12 @@ def run(a):
     st.nodes = nodes = {n["id"]: n for n in tree["nodes"]}
     ids = sorted(upmap.tier_of(st, a.tier) if a.tier else st.resolve(a.osds) if a.osds
                  else {i for i, n in nodes.items() if n["type"] == "osd"})
+    given_of = {}        # OSD -> its values, for the OSDs of a [PROFILE:CLASS] section
+    for cls, extra in by_class.items():      # a class no OSD has is skipped: one INI file serves many clusters
+        for o in [i for i, n in nodes.items() if n["type"] == "osd" and n.get("device_class") == upmap.ALIAS.get(cls, cls)]:
+            if o in given_of:
+                status.die(f"osd.{o} is in two class sections of [{a.action}]; one of them must go")
+            given_of[o] = {**given, **extra}
     down = [o for o in ids if (nodes[o].get("status") or "up") != "up"]
     dump = status.ceph("config", "dump")
     if not isinstance(dump, list):
@@ -242,13 +252,14 @@ def run(a):
     groups = {}
     for o, x in cfg.items():
         eff = status.effective(x, rot[o]) if o in rot else ("?", "?")
-        key = (sched[o], x.get("osd_mclock_profile", "?") if sched[o] == "mclock" else "-",
-               x.get("osd_mclock_override_recovery_settings", "?"), x.get("osd_max_backfills", "?"),
-               "mclock" if eff[0] == "mclock" else "/".join(eff), set_at(o))
+        mc = sched[o] == "mclock"
+        key = (sched[o], x.get("osd_mclock_profile", "?") if mc else "-",
+               x.get("osd_mclock_override_recovery_settings", "?") if mc else "-", x.get("osd_max_backfills", "?"),
+               eff[0], "-" if mc else eff[1], set_at(o))
         groups.setdefault(key, []).append(o)
-    rows = [("OSDS", "SCHED", "PROFILE", "OVERRIDE", "BACKFILLS", "ACTIVE/SLEEP", "SET AT")] + \
+    rows = [("OSDS", "SCHED", "PROFILE", "OVERRIDE", "BACKFILLS", "ACTIVE", "SLEEP", "SET AT")] + \
         [(span(v),) + k for k, v in sorted(groups.items(), key=lambda kv: kv[1][0])]
-    w = [max(len(r[i]) for r in rows) for i in range(7)]
+    w = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
     line = lambda r: "  ".join(f"{x:<{w[i]}}" for i, x in enumerate(r)).rstrip()
     if groups:
         print(c("1", line(rows[0])))
@@ -266,7 +277,7 @@ def run(a):
     for o, x in sorted(cfg.items()):
         now = {e["name"]: e.get("value") for e in dump if e.get("section") == f"osd.{o}" and not e.get("mask")
                and e.get("name") in KEYS} if a.persist else runtime[o]
-        to_set, to_rm = changes(mode, sched[o], now, "osd_recovery_sleep_degraded" in x, given, disk(rot.get(o, ("null", "null"))))
+        to_set, to_rm = changes(mode, sched[o], now, "osd_recovery_sleep_degraded" in x, given_of.get(o, given), disk(rot.get(o, ("null", "null"))))
         plan.setdefault((sched[o], tuple(to_set.items()), tuple(to_rm)), []).append(o)
         jobs += [(f"osd.{o}", command(a.persist, o, "set", k, v)) for k, v in to_set.items()]
         jobs += [(f"osd.{o}", command(a.persist, o, "rm", k)) for k in to_rm]
@@ -282,9 +293,9 @@ def run(a):
         what = "; ".join(x for x in ("set " + ", ".join(f"{k} {v}" for k, v in to_set) if to_set else "",
                                      "rm " + ", ".join(to_rm) if to_rm else "") if x)
         print(f"{s} {span(osds)}: {what or 'no change'}")
-    if "sleep" in given and "mclock" in sched.values():
+    if mode == "set" and "sleep" in given and "mclock" in sched.values():     # a profile is made for both
         print(c("2", "# sleep is not written to mclock OSDs: mclock does not use sleeps"))
-    if "mclock_profile" in given and set(sched.values()) - {"mclock"}:
+    if mode == "set" and "mclock_profile" in given and set(sched.values()) - {"mclock"}:
         print(c("2", "# mclock_profile is not written to wpq OSDs"))
     if a.verbose:
         print("\n".join(" ".join(x) for x in cmds))
@@ -309,8 +320,7 @@ def run(a):
             if i == 0 and a.persist:     # ceph config reaches the OSD a moment later; ceph tell is done when it returns
                 time.sleep(5)
     if not a.persist:            # ceph tell answers after the OSD has the value: nothing to wait for or check
-        print(c("2", "# the OSDs use the new values now; show (ceph config show) sees them within about 5 s: the mgr "
-                     "gets them every mgr_stats_period"))
+        print(c("2", "# done: the OSDs use the new values now (show may print the old ones for about 5 s)"))
         sys.exit(1 if failed else 0)
 
     def check(o):        # (o, [problems]): a value not as wanted, or a real backfill limit not as config says

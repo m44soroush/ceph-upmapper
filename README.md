@@ -30,7 +30,7 @@ One Python file. No dependencies. Ceph 18 to 21.
 | `ceph -s` says "4% misplaced". Which PGs move, from which OSD to which? Why does one wait? When does it end? | **`recovery-status`** shows each moving PG: from where to where, how far it really is, why it waits, and with `--eta` the time left |
 | Removing a host moves data twice, and also between the OSDs that stay | **`remove`** moves each PG once, with no side moves |
 | One OSD is at 90% while the others are at 60% | **`drain`** and **`balance`** move data by real %USE, not by PG count |
-| wpq and mclock OSDs need different recovery settings | **`recovery-speed`** writes the right keys for each OSD, and checks them |
+| wpq and mclock OSDs need different recovery settings | **`recovery-speed`** writes the right keys for each OSD, and shows what each one really uses |
 | Your cluster is 85% full and a disk dies. Its rebuilds crowd onto a few OSDs. They copy only a few at a time, fill up to 90% and stop with `backfill_toofull`, and your data stays one copy short for much longer | **`balance-degraded`** moves the waiting rebuilds to quiet OSDs on other hosts, below the %USE limit you set |
 
 ## Install
