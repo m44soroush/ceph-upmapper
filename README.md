@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/m44soroush/ceph-upmapper/actions/workflows/tests.yml"><img src="https://github.com/m44soroush/ceph-upmapper/actions/workflows/tests.yml/badge.svg" alt="tests"></a>
-  <a href="https://pypi.org/project/ceph-upmapper/"><img src="https://img.shields.io/pypi/v/ceph-upmapper" alt="PyPI"></a>
+  <a href="https://pypi.org/project/ceph-upmapper/"><img src="https://img.shields.io/pypi/v/ceph-upmapper?label=pypi" alt="PyPI"></a>
   <img src="https://img.shields.io/badge/ceph-18%20to%2021-blue" alt="Ceph 18 to 21">
   <img src="https://img.shields.io/badge/python-3.9%2B-blue" alt="Python 3.9+">
   <img src="https://img.shields.io/badge/dependencies-none-brightgreen" alt="no dependencies">
