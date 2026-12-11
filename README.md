@@ -48,8 +48,8 @@ chmod +x ceph-upmapper && sudo mv ceph-upmapper /usr/local/bin/
 
 Tab completion: add `eval "$(ceph-upmapper completion bash)"` to `~/.bashrc` (or `zsh` to `~/.zshrc`).
 
-Run it on a host where `ceph -s` works: it needs Python 3.9+ and the `ceph` CLI with an admin key. On an old
-system Python (3.6 on RHEL 8), run the file with a newer one: `python3.9 ceph-upmapper -h`.
+Run it where `ceph -s` works: a host with the admin key, `cephadm shell`, or the Rook toolbox. See
+[where to run it](docs/where-to-run.md).
 
 ## Quick start
 

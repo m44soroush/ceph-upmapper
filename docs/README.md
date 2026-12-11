@@ -5,6 +5,7 @@ how it works inside, its options, its output, and its limits.
 
 Start here:
 
+- [Where to run it](where-to-run.md): a host with the admin key, `cephadm shell`, or the Rook toolbox.
 - [How it works](how-it-works.md): upmap basics, how a plan is made and applied, the safety checks, the undo
   file, and the Ceph facts the tool relies on.
 - [Common options](common-options.md): OSD lists, `--device-class`, `--pool`, `--apply`, pacing, environment variables, shell
