@@ -1,4 +1,4 @@
-# bash completion for ceph-upmapper. Install: source this file, or copy it to bash-completion's completions folder.
+# bash completion for ceph-upmapper. Install: eval "$(ceph-upmapper completion bash)" in ~/.bashrc
 # Subcommands and options come from ceph-upmapper's own -h. Values are added with plain string compares, never compgen -W.
 
 declare -gA _ceph_upmapper_cache
@@ -63,6 +63,7 @@ _ceph_upmapper() {
         _ceph_upmapper_add "$cur" < <(_ceph_upmapper_subs "$cmd"); return
     fi
     sub=${COMP_WORDS[1]}
+    [[ $sub == completion ]] && { (( COMP_CWORD == 2 )) && _ceph_upmapper_add "$cur" < <(printf '%s\n' bash zsh); return; }
     if [[ $cur != -* ]]; then
         case $prev in
             --tier|--device-class) _ceph_upmapper_add "$cur" < <(_ceph_upmapper_tiers); return ;;

@@ -72,11 +72,16 @@ change touches ssd OSDs `--batch 10 --concurrency 1 --sleep 10`. On a busy clust
 
 ## Shell completion
 
-The repo has completion files for bash and zsh (they are not in the single file or the pip package). Both need
-`ceph-upmapper` in `PATH`.
+The completion scripts are inside the tool (the single file and the pip package). It completes commands, options
+with their help, and values from the cluster: host names, device classes and pools.
 
-- bash: source `completions/ceph-upmapper.bash`, or copy it to bash-completion's completions folder.
-- zsh: put `completions/_ceph-upmapper` in a folder of `$fpath`, then run `compinit`.
+```bash
+eval "$(ceph-upmapper completion bash)"    # bash: add this line to ~/.bashrc
+eval "$(ceph-upmapper completion zsh)"     # zsh: add this line to ~/.zshrc, after compinit
+```
+
+In zsh you can also save the script once: `ceph-upmapper completion zsh > DIR/_ceph-upmapper`, with DIR in
+`$fpath`. Host names and device classes need `jq`.
 
 ## Exit codes
 

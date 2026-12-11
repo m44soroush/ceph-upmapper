@@ -18,7 +18,7 @@ Commands:
   `--from`, `--to`, ...) take ids, ranges and any CRUSH bucket name.
 - `balance`: even out the %USE of a tier.
 - `balance-degraded`: move waiting rebuilds of missing copies off crowded OSDs; existing copies never move.
-- Bash and zsh completion.
+- Bash and zsh completion, printed by `ceph-upmapper completion bash|zsh` (install: `eval "$(ceph-upmapper completion bash)"`).
 - Docs: `docs/` has one page per command (how it works, output, limits), plus how-it-works and common options.
 
 Fixes and changes from the old private scripts:

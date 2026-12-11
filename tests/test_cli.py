@@ -21,10 +21,14 @@ with tempfile.TemporaryDirectory() as d:
     r = run("--version")
     check("--version prints the name and version", r.stdout.strip() == f"{NAME} {__version__}", r.stdout + r.stderr)
     r = run("-h")
-    cmds = "check keep cancel-backfill remap snapshot restore drain balance remove recovery-status recovery-speed".split()
+    cmds = "check keep cancel-backfill remap snapshot restore drain balance remove recovery-status recovery-speed completion".split()
     check("-h lists every subcommand", r.returncode == 0 and all(c in r.stdout for c in cmds), r.stdout + r.stderr)
     helps = [run(c, "-h").stdout for c in cmds]
     check("no help text shows a raw {NAME} (a help string that is not an f-string)", not any("{NAME}" in h for h in helps))
     r = run("recovery-status", "-h")
     check("recovery-status -h is its own help", r.returncode == 0 and f"{NAME} recovery-status" in r.stdout, r.stdout + r.stderr)
+    r, z = run("completion", "bash"), run("completion", "zsh")
+    check("completion bash|zsh prints the scripts from inside the file",
+          "complete -F _ceph_upmapper ceph-upmapper" in r.stdout and z.stdout.startswith("#compdef"), r.stderr + z.stderr)
+    check("completion with a wrong or no shell is an error", run("completion", "fish").returncode == 2 == run("completion").returncode)
 sys.exit(1 if failed else 0)

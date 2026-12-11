@@ -33,5 +33,8 @@ Issues = "https://github.com/m44soroush/ceph-upmapper/issues"
 [project.scripts]
 ceph-upmapper = "ceph_upmapper.__main__:main"
 
+[tool.setuptools.package-data]
+ceph_upmapper = ["completions/*"]
+
 [tool.setuptools.dynamic]
 version = {attr = "ceph_upmapper.__version__"}

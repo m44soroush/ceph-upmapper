@@ -1,5 +1,6 @@
 #compdef ceph-upmapper
-# zsh completion for ceph-upmapper. Install: put this file in a folder of $fpath, then run compinit.
+# zsh completion for ceph-upmapper. Install: eval "$(ceph-upmapper completion zsh)" in ~/.zshrc after compinit,
+# or save it as _ceph-upmapper in a folder of $fpath.
 # Subcommands and options (with their help) come from ceph-upmapper's own -h.
 (( ${+_ceph_upmapper_cache} )) || typeset -gA _ceph_upmapper_cache
 
@@ -51,6 +52,7 @@ _ceph_upmapper() {
         return
     fi
     sub=$words[2]
+    [[ $sub == completion ]] && { (( CURRENT == 3 )) && compadd bash zsh; return }
     if [[ $cur != -* ]]; then
         case $prev in
             --tier|--device-class) compadd -- ${(f)"$(_ceph_upmapper_data tiers)"}; return ;;
@@ -68,4 +70,5 @@ _ceph_upmapper() {
     _describe -t options 'option' items
 }
 
-_ceph_upmapper "$@"
+# autoloaded from $fpath: complete now; eval'd from .zshrc: register
+if [[ $funcstack[1] == _ceph-upmapper ]]; then _ceph_upmapper "$@"; else compdef _ceph_upmapper ceph-upmapper; fi

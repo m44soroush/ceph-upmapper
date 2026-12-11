@@ -1842,7 +1842,8 @@ def main(argv=None):
     for p in sub.choices.values():
         p.add_argument("--no-color", action="store_true", help="no colors (also when not a terminal, or NO_COLOR is set)")
     ap.add_argument("--version", action="version", version=f"{NAME} {__version__}")
-    for name, h in (("recovery-status", "show the PGs that are moving, per OSD (read-only)"), ("recovery-speed", "show or set the recovery speed")):
+    for name, h in (("recovery-status", "show the PGs that are moving, per OSD (read-only)"), ("recovery-speed", "show or set the recovery speed"),
+                    ("completion", "print the bash or zsh completion script: completion bash|zsh")):
         sub.add_parser(name, help=h)   # help only: __main__ sends these words to their own module
     args = ap.parse_args(argv)
     if args.cmd in ("keep", "check") and not (args.arg or args.to_host_ids):
