@@ -19,6 +19,7 @@ Commands:
 - `balance`: even out the %USE of a device class.
 - `balance-degraded`: move waiting rebuilds of missing copies off crowded OSDs; existing copies never move.
 - Bash and zsh completion, printed by `ceph-upmapper completion bash|zsh` (install: `eval "$(ceph-upmapper completion bash)"`).
+  `recovery-speed` completes its modes and the profile names.
 - Docs: `docs/` has one page per command (how it works, output, limits), plus how-it-works and common options.
 
 Fixes and changes from the old private scripts:

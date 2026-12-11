@@ -30,5 +30,11 @@ with tempfile.TemporaryDirectory() as d:
     r, z = run("completion", "bash"), run("completion", "zsh")
     check("completion bash|zsh prints the scripts from inside the file",
           "complete -F _ceph_upmapper ceph-upmapper" in r.stdout and z.stdout.startswith("#compdef"), r.stderr + z.stderr)
+    ini = os.path.join(tempfile.mkdtemp(), "speed.ini")
+    open(ini, "w").write("[setup]\nsleep = 1\n[setup:nvme]\nsleep = 2\n")
+    b = subprocess.run(["bash", "-c", r.stdout + '\nCOMP_WORDS=(ceph-upmapper recovery-speed s); COMP_CWORD=2; _ceph_upmapper; echo "${COMPREPLY[*]}"'],
+                       capture_output=True, text=True, env={**os.environ, "CEPH_UPMAPPER_SPEED": ini})
+    check("bash: recovery-speed completes the modes and profiles, not the class sections",
+          b.stdout.split() == ["set", "setup", "show", "slow"], b.stdout + b.stderr)
     check("completion with a wrong or no shell is an error", run("completion", "fish").returncode == 2 == run("completion").returncode)
 sys.exit(1 if failed else 0)

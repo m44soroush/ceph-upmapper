@@ -4,7 +4,7 @@
 # Subcommands and options (with their help) come from ceph-upmapper's own -h.
 (( ${+_ceph_upmapper_cache} )) || typeset -gA _ceph_upmapper_cache
 
-# _ceph_upmapper_data WHAT [ARGS]: opts CMD [SUB] | subs CMD | hosts | hostnums | pools | osds | tiers (ceph reads: read-only, 3 s timeout)
+# _ceph_upmapper_data WHAT [ARGS]: opts CMD [SUB] | subs CMD | hosts | hostnums | pools | osds | tiers | profiles (ceph reads: read-only, 3 s timeout)
 _ceph_upmapper_data() {
     local what=$1 exe
     shift
@@ -38,6 +38,12 @@ _ceph_upmapper_data() {
         tiers)    { timeout 3 ceph osd crush class ls -f json 2>/dev/null | jq -r '.[]'; print -l ${${(s:,:)CEPH_TIERS}%%=*}; } | sort -u ;;
         pools)    timeout 3 ceph osd pool ls 2>/dev/null ;;
         osds)     timeout 3 ceph osd ls 2>/dev/null ;;
+        profiles) # recovery-speed: its modes, the built-in profiles and those of the first INI file found
+            local f
+            { print -l show set reset slow fast
+              for f in "${CEPH_UPMAPPER_SPEED-}" ~/.config/ceph-upmapper/speed.ini /etc/ceph-upmapper/speed.ini; do
+                  [[ -n $f && -f $f ]] && { sed -nE 's/^\[([^]:]+)\].*/\1/p' $f; break }
+              done } | sort -u ;;
     esac
 }
 
@@ -53,6 +59,7 @@ _ceph_upmapper() {
     fi
     sub=$words[2]
     [[ $sub == completion ]] && { (( CURRENT == 3 )) && compadd bash zsh; return }
+    [[ $sub == recovery-speed && $cur != -* ]] && (( CURRENT == 3 )) && { compadd -- ${(f)"$(_ceph_upmapper_data profiles)"}; return }
     if [[ $cur != -* ]]; then
         case $prev in
             --tier|--device-class) compadd -- ${(f)"$(_ceph_upmapper_data tiers)"}; return ;;

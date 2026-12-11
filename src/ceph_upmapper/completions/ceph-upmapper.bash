@@ -42,6 +42,13 @@ _ceph_upmapper_hostnums() { _ceph_upmapper_hosts | sed -nE 's/^(.*[^0-9])?([0-9]
 _ceph_upmapper_tiers() { { timeout 3 ceph osd crush class ls -f json 2>/dev/null | jq -r '.[]'; tr , '\n' <<<"${CEPH_TIERS-}" | cut -d= -f1; } | sort -u; }   # device classes + CEPH_TIERS names
 _ceph_upmapper_pools() { timeout 3 ceph osd pool ls 2>/dev/null; }
 _ceph_upmapper_osds() { timeout 3 ceph osd ls 2>/dev/null; }
+_ceph_upmapper_profiles() {   # recovery-speed: its modes, the built-in profiles and those of the first INI file found
+    local f
+    { printf '%s\n' show set reset slow fast
+      for f in "${CEPH_UPMAPPER_SPEED-}" ~/.config/ceph-upmapper/speed.ini /etc/ceph-upmapper/speed.ini; do
+          [[ -n $f && -f $f ]] && { sed -nE 's/^\[([^]:]+)\].*/\1/p' "$f"; break; }
+      done; } | sort -u
+}
 
 _ceph_upmapper_add() {   # cur [prefix]: add the words from stdin (one per line) that start with cur
     local cur=$1 pre=${2-} w
@@ -64,6 +71,7 @@ _ceph_upmapper() {
     fi
     sub=${COMP_WORDS[1]}
     [[ $sub == completion ]] && { (( COMP_CWORD == 2 )) && _ceph_upmapper_add "$cur" < <(printf '%s\n' bash zsh); return; }
+    [[ $sub == recovery-speed && $cur != -* ]] && (( COMP_CWORD == 2 )) && { _ceph_upmapper_add "$cur" < <(_ceph_upmapper_profiles); return; }
     if [[ $cur != -* ]]; then
         case $prev in
             --tier|--device-class) _ceph_upmapper_add "$cur" < <(_ceph_upmapper_tiers); return ;;
