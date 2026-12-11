@@ -22,6 +22,9 @@ Commands:
 - Docs: `docs/` has one page per command (how it works, output, limits), plus how-it-works and common options.
 
 Fixes and changes from the old private scripts:
+- Output: one style for all commands: `#` lines are messages, lines without `#` are tables, PG lines or commands; `→`
+  everywhere; shorter lines; the question in yellow and the results in green (red on failures). `recovery-status`:
+  the TIER column is now CLASS. `drain --usage-ge` without `--goal` goes 2 below it (was a fixed 88).
 - `recovery-speed` sets runtime values by default (`ceph tell osd.N config set`, like `injectargs`: they win over
   everything and are gone after an OSD restart); `--persist` writes `ceph config set osd.N` instead.
 - `recovery-speed` writes only the keys each OSD reads: the sleep key of its disk type, and the mclock override only on

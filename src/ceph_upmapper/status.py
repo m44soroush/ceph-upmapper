@@ -30,7 +30,7 @@ Examples:
   {0} --pool default.rgw.buckets.data --device-class hdd
 
 Filters (combine them). Narrow filters make the list smaller: only OSDs that have a move.
-  --device-class C  a CRUSH device class (hdd, ssd ...) or a name from CEPH_TIERS; also --device-class
+  --device-class C  a CRUSH device class (hdd, ssd ...) or a name from CEPH_TIERS; also --tier
   --pool POOL       only the moves of this pool (name or id)
 Pick filters show the OSDs they pick, also without a move (and no BALANCE block):
   --osds OSDS       OSD ids, ranges (142,147 or 126-135), CRUSH bucket names (node19,rack2 ...)
@@ -63,7 +63,7 @@ PG lines: "waits: target 188 3/3 +5" = the slot queue it waits in; "waits: ?" = 
 one target per line (paired in number order: Ceph does not say which copy replaces which).
 BALANCE: ├ lowest, ┤ highest, ═ the middle half of the OSDs, ● the middle OSD. Needs a wide terminal for the line.
 HOST drops the start that all host names share. %USE: red >= 90, yellow >= 85.
-CEPH_TIERS="fast=ssd,big=hdd": --device-class fast is ssd, and TIER shows fast.
+CEPH_TIERS="fast=ssd,big=hdd": --device-class fast is ssd, and CLASS shows fast.
 """
 TIER = {v: k for k, v in ALIAS.items()}      # device class -> the name shown
 STATUS_TTY = sys.stderr.isatty()
@@ -598,7 +598,7 @@ def show(o, rows, cnts, sets_, slots, filtered, bal, hidden):
                 return "   " + c("33", "waits: " + stext(f"target {t}", stt.get("rem"), stt.get("rmax", ""), stt.get("rq")))
         return "   waits: ?"
 
-    # column widths of HOST, TIER and PGS (PRI) -> AFTER from all rows
+    # column widths of HOST, CLASS and PGS (PRI) -> AFTER from all rows
     hw = tw = 0
     pw = aw = 9
     anyout = anyin = False
@@ -611,7 +611,7 @@ def show(o, rows, cnts, sets_, slots, filtered, bal, hidden):
             anyin |= r["irun"] + r["iwait"] + r["itf"] > 0
         else:
             hw, tw = max(hw, len(r["pg"])), max(tw, len(r["peer"]) + 2)
-    hw, tw = max(hw, 4), max(tw, 4)
+    hw, tw = max(hw, 4), max(tw, 5)
 
     lines = balance() if bal else []
     held, n, cur = None, 0, ""
@@ -621,7 +621,7 @@ def show(o, rows, cnts, sets_, slots, filtered, bal, hidden):
             if held is not None:
                 lines.append("    └─  " + held); held = None
             if not n:
-                fmt = (f"  {'OSD':<5} {'HOST':<{hw}} {'TIER':<{tw}}   USE% → AFTER   {'PGS (PRI)':<{pw}} → {'AFTER':<{aw}}  {'SIZE':>6}  "
+                fmt = (f"  {'OSD':<5} {'HOST':<{hw}} {'CLASS':<{tw}}   USE% → AFTER   {'PGS (PRI)':<{pw}} → {'AFTER':<{aw}}  {'SIZE':>6}  "
                        + (f"{'-OUT  run/wait':<25}" if anyout else "") + (f"{'+IN   run/wait':<25}" if anyin else "")
                        + f"{'DONE':<17}" + ("    LEFT" if eta else "") + (f"   {'SLOTS':<{2 * sw + 1}} ACTIVE/SLEEP" if settings else ""))
                 lines.append(c("1", fmt))

@@ -422,7 +422,7 @@ def progress(msg=""):
 def say(msg):
     """a step of a long command: a line that stays, with the time"""
     progress()                                   # clear the live line first
-    print(f"{time.strftime('%H:%M:%S')} {msg}", flush=True)
+    print(f"# {time.strftime('%H:%M:%S')} {msg}", flush=True)
 
 def run_all(jobs, label, show=False):
     """Run [(pg, cmd)] in parallel, return [(pg, error)] of the failed ones."""
@@ -500,8 +500,8 @@ def pace(args, st, osds):
 
 def batch_note(n):
     b = BATCH or n
-    print(c("2", f"# --apply sends them {b} per batch ({plural(-(-n // b), 'batch')}), {WORKERS} at a time, and before the next batch "
-                 + (f"sleeps {SLEEP:g} s and " if SLEEP else "") + f"waits until no PG is peering ({PACED}--batch, --concurrency, --sleep)"))
+    print(c("2", f"# --apply: {plural(-(-n // b), 'batch')} of up to {b}, {WORKERS} at a time" + (f", {SLEEP:g} s between batches" if SLEEP else "")
+                 + f" ({PACED}--batch, --concurrency, --sleep)"))
     if SLEEP and n > b:                          # sending and peering time is not known before: the run shows it live
         print(c("2", f"# it takes at least {dur(SLEEP * (-(-n // b) - 1))} (the sleeps), plus the time to send and to peer"))
 
@@ -530,9 +530,9 @@ def change_table(st, todo):
     pct = lambda o, add=0: 100 * (df[o]["kb_used"] * 1024 - out_b[o] + in_b[o] + add) / (df[o]["kb"] * 1024)
     num = lambda n: c("32" if n > 0 else "31", f"{n:+d}".rjust(5)) if n else f"{0:>5}"   # green + adds, red - removes
     moves_now = sum(in_now.values())
-    mis = (f", misplaced {100 * st.misplaced / st.copies:.2f}% -> "
+    mis = (f", misplaced {100 * st.misplaced / st.copies:.2f}% → "
            f"{100 * max(0, st.misplaced + d_objs) / st.copies:.2f}% (estimate)") if st.copies else ""
-    print(c("2", f"# chunk moves: {moves_now} now -> {moves_now + sum(d_in.values())} after this change{mis}"))
+    print(c("2", f"# copies moving: {moves_now} now → {moves_now + sum(d_in.values())} after this change{mis}"))
     print(c("1", f"  {'OSD':<8} {'USE%':>5} {'PLANNED':>7} → {'AFTER':<5} {'PGS':>5} {'PLANNED':>7} → {'AFTER':<5} {'IN':>5} {'OUT':>5}"))
     now = lambda o: 100 * df[o]["kb_used"] / df[o]["kb"]
     for o in sorted(osds, key=now, reverse=True):     # fullest first, like status
@@ -562,7 +562,7 @@ def do_plan(args):
     todo, skipped = plan(st, args.cmd, args.arg, pool, tier, skip)
     pace(args, st, {o for t in todo for o in t[1] + t[2]})
     for pg, up, want, cmd in todo if args.verbose else []:
-        print(f"{pg:9} {up} -> {want}\n          {' '.join(cmd)}")
+        print(f"{pg:9} {up} → {want}\n          {' '.join(cmd)}")
     if todo:
         change_table(st, todo)
     for s in skipped:
@@ -621,9 +621,9 @@ def do_check(args):
         inside += len(moves) - len(o); outside += len(o)
         if o:
             bad.append(p["pgid"])
-    print(f"moving chunks: {inside} into the targets, {outside} outside them ({plural(len(bad), 'PG')})")
+    print(f"# copies moving: {inside} into the targets, {outside} outside them ({plural(len(bad), 'PG')})")
     if bad:
-        print("PGs with moves outside the targets: " + " ".join(bad[:50]) + (" ..." if len(bad) > 50 else ""))
+        print("# PGs with moves outside the targets: " + " ".join(bad[:50]) + (" ..." if len(bad) > 50 else ""))
 
 def do_snapshot(args):
     st = State()
@@ -665,8 +665,8 @@ def moving_parts(st, args):
     grow = [p for p in st.pools.values() if p.get("pg_num_target", p.get("pg_num")) != p.get("pg_num")
             or p.get("pg_placement_num_target", p.get("pg_placement_num")) != p.get("pg_placement_num")]
     for p in grow:
-        print(c("33", f"# warning: pool {p.get('pool_name', p['pool'])}: pg_num {p.get('pg_num')} -> {p.get('pg_num_target')}, "
-                      f"pgp_num {p.get('pg_placement_num')} -> {p.get('pg_placement_num_target')}: its PGs split or merge and move"))
+        print(c("33", f"# warning: pool {p.get('pool_name', p['pool'])}: pg_num {p.get('pg_num')} → {p.get('pg_num_target')}, "
+                      f"pgp_num {p.get('pg_placement_num')} → {p.get('pg_placement_num_target')}: its PGs split or merge and move"))
     if grow and args.cmd in ("remove", "balance") and not args.force:
         sys.exit("stopped: pg_num or pgp_num is changing (--force to run anyway)")
 
@@ -963,12 +963,14 @@ def do_drain(args):
         sys.exit("no target left after --exclude-osds")
     moves, need, (srcs, tgts), info, capped, deleting = drain_plan(
         st, args.src, targets, per_target=args.per_target, max_use=args.max_use, pool=pool, usage_ge=args.usage_ge,
-        goal=args.goal, max_out=args.max_out, tier_osds=tier_osds, max_in=args.max_in,
+        goal=args.goal if args.goal is not None else max(0, (args.usage_ge or 0) - 2), max_out=args.max_out, tier_osds=tier_osds, max_in=args.max_in,
         budget=budget(st, args.max_misplaced), exclude=excl)
     notes = {o: f"deleting {plural(n, 'old PG')}" for o, n in deleting.items() if o in srcs}
+    if args.goal is None and args.usage_ge is not None:
+        args.goal = max(0, args.usage_ge - 2)
     if args.usage_ge is not None:
         print(c("1", f"# drain: {plural(len(srcs), 'OSD')} >= {args.usage_ge:g}% to below {args.goal:g}%, "
-                     f"{plural(len(tgts), 'target')} used") + c("2", "  (AFTER: running and new moves, and old PGs being deleted, count as done)"))
+                     f"{plural(len(tgts), 'target')} used"))
     if args.usage_ge is not None and not info:
         print(f"# no OSD >= {args.usage_ge:g}% stays above {args.goal:g}% after its moves")
     left = {s: n for s, n in need.items() if n > 0 and s not in st.out}
@@ -993,7 +995,7 @@ def do_remove(args):
     pin every PG to its place before (restore) or to its drain target, unset norebalance. Later
     `ceph orch osd rm --zap` moves no data and removes them fast: CRUSH never picks an OSD with weight 0, so taking
     it out changes no mapping."""
-    say("reading the cluster (osd dump, osd tree, pg dump) ...")
+    progress("reading the cluster (osd dump, osd tree, pg dump) ...")
     st = State(full=True, df=True)
     moving_parts(st, args)
     srcs = sorted(st.resolve(args.osds))
@@ -1024,7 +1026,7 @@ def do_remove(args):
     targets = osd_list(st, args.to, args.to_host_ids, args.tier)
     if targets is not None:
         targets = check_targets(st, targets) - excl
-    say(f"planning where the PGs of {plural(len(srcs), 'OSD')} go ...")
+    progress(f"planning where the PGs of {plural(len(srcs), 'OSD')} go ...")
     moves, need, (rows_s, rows_t), _, _, deleting = drain_plan(
         st, {o: None for o in srcs}, targets, per_target=math.inf, max_use=args.max_use, tier_osds=tier_osds,
         max_in=math.inf, exclude=excl, ask_slots=False)   # every PG moves at once: no need to ask hundreds of primaries
@@ -1037,7 +1039,8 @@ def do_remove(args):
     why = Counter("not active+clean" if not is_clean(p) else "CRUSH rule with more than one choose or take step" for p in st.pgs
                   if set(p["up"]) & set(srcs) and (not is_clean(p) or st.fd.get(pool_of(p["pgid"]), "") is None))
     warn += [f"# {plural(n, 'PG')} on the OSDs not planned ({w}): they go where CRUSH puts them" for w, n in why.items()]
-    say("plan ready")
+    progress()
+    print(c("1", f"# remove: {plural(len(srcs), 'OSD')} to empty for good, {plural(len(rows_t), 'target')} used"))
     finish(args, moves, warn, rows_s, rows_t, notes, st, plan_only=True)
     names = ", ".join(f"osd.{o}" for o in srcs)
     classes = {st.nodes[o].get("device_class") for o in srcs}
@@ -1365,21 +1368,22 @@ def table(title, rows, notes, left, pgs):
     red - = out, green + = in."""
     sign, col = ("-", "31") if left else ("+", "32")
     num = lambda n, w: c(col, f"{sign}{n}".rjust(w)) if n else f"{0:>{w}}"
+    left = left and any(r[4:] and r[4] for r in rows.values())     # LEFT: moves still wanted but not planned
     print(c("1", f"  {title:<8} {'USE%':>5} → {'AFTER':<5} {'PGS':>5} → {'AFTER':<5} {'RUNNING':>7} {'NEW':>4}" + (f" {'LEFT':>5}" if left else "")))
     for o, (now, after, run, new, *rest) in sorted(rows.items(), key=lambda x: x[1][0], reverse=left):
         more = rest[0] if rest else 0
         print(f"  osd.{o:<4} {pct_c(now)} → {pct_c(after, '<5')} {pgs[o][0]:>5} → {pgs[o][1]:<5} {num(run, 7)} {num(new, 4)}"
-              + (f" {c('33', f'{more:5}') if more else f'{more:5}'}" if left else "") + c("2", f"  {notes.get(o, '')}"))
+              + (f" {c('33', f'{more:5}') if more else f'{more:5}'}" if left else "") + (c("2", f"  {notes[o]}") if notes.get(o) else ""))
 
 def finish(args, moves, warn, srcs, tgts, notes={}, st=None, plan_only=False):
     """Sources and targets (-v: also each PG, its command and undo); with --apply ask, read again, check and run."""
     extra = bool(moves) and "su" in moves[0]
     if moves and args.verbose:
-        print(c("1", f"{'PG':9} {'from -> to':12} {'primary':>7} {'pri slots':>9} {'chunk':>8}"
+        print(c("1", f"{'PG':9} {'from → to':12} {'primary':>7} {'slots need/max':>14} {'size':>8}"
                      + (f" {'from %':>7} {'to %':>6}" if extra else "")))
     for m in moves if args.verbose else []:
         frm, to = c("31", f"{m['s']:>4}"), c("32", f"{m['t']:<4}")
-        print(f"{m['pg']:9} {frm} -> {to} {m['primary']:>7} {m['pri']:>9} {human(m['size']):>8}"
+        print(f"{m['pg']:9} {frm} → {to} {m['primary']:>7} {m['pri']:>14} {human(m['size']):>8}"
               + (f" {m['su']:7.1f} {m['tu']:6.1f}" if extra else ""))
     # PGs on the OSD (the PGS of `ceph osd df`) now, and when the running and the new moves are done
     d = Counter()
@@ -1404,7 +1408,7 @@ def finish(args, moves, warn, srcs, tgts, notes={}, st=None, plan_only=False):
             print(c("2", " ".join(upmap_cmd(m["pg"], m["old"]))))
     mis = lambda add=0: f"{100 * (st.misplaced + add) / st.copies:.2f}%"
     print(c("1", f"# {plural(len(moves), 'new move')}, {human(sum(m['size'] for m in moves))}")
-          + (c("2", f", misplaced {mis()} -> {mis(sum(m['objs'] for m in moves))} (estimate)") if st and st.copies else ""))
+          + (c("2", f", misplaced {mis()} → {mis(sum(m['objs'] for m in moves))} (estimate)") if st and st.copies else ""))
     if plan_only:
         return
     pace(args, st, {m["s"] for m in moves} | {m["t"] for m in moves})
@@ -1581,10 +1585,10 @@ def do_balance(args):
         g = [o for o in r.before if st.root[o] == rt]
         name = f" root {st.nodes[rt]['name']}" if len(roots) > 1 else ""
         print(f"# {args.tier}{name}: {plural(len(g), 'OSD')}, mean {r.mean[g[0]]:.1f}%, band {r.lo[g[0]]:.1f}% .. "
-              f"{r.hi[g[0]]:.1f}%" + c("2", "  (AFTER and the band: running moves and old PGs being deleted count as done)"))
+              f"{r.hi[g[0]]:.1f}%" + "")
     b, a = spread(r.before, r), spread(r.after, r)
-    print(c("2", f"# over the band {b[0]} -> {a[0]}, under {b[1]} -> {a[1]}, max {b[2]:.1f}% -> {a[2]:.1f}%, "
-                 f"min {b[3]:.1f}% -> {a[3]:.1f}%, stddev {b[4]:.2f} -> {a[4]:.2f}"))
+    print(c("2", f"# over the band {b[0]} → {a[0]}, under {b[1]} → {a[1]}, max {b[2]:.1f}% → {a[2]:.1f}%, "
+                 f"min {b[3]:.1f}% → {a[3]:.1f}%, stddev {b[4]:.2f} → {a[4]:.2f}"))
     groups = {}
     for o in sorted(r.left, key=lambda o: -abs(r.after[o] - r.mean[o])):
         groups.setdefault(r.left[o], []).append(f"osd.{o}={r.after[o]:.1f}%")
@@ -1777,8 +1781,8 @@ def main(argv=None):
     g.add_argument("--from-host-ids", metavar="IDS", help=f"every OSD of these hosts: {hostids}")
     g.add_argument("--usage-ge", type=count(float), metavar="PCT",
                    help="instead of --from: every OSD at >= PCT %%USE that stays above --goal")
-    p.add_argument("--goal", type=count(float), default=88, metavar="PCT",
-                   help="with --usage-ge: moves until the OSD is below PCT (default 88)")
+    p.add_argument("--goal", type=count(float), metavar="PCT",
+                   help="with --usage-ge: moves until the OSD is below PCT (default: 2 below --usage-ge)")
     p.add_argument("--max-out", type=count(int), metavar="N",
                    help="max outgoing moves per source in all, running ones count (default no limit)")
     p.add_argument("--to", metavar="OSDS", help=f"only these targets (default: the emptiest of the device class): {to}")

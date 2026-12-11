@@ -22,8 +22,8 @@ ceph-upmapper drain --pool 12 --from 52:4,49:3 --apply                   # 4 and
 
 One of:
 
-- `--usage-ge PCT`: every OSD at PCT %USE or more. Each one gets the moves it needs to go below `--goal` (default
-  88), counting its running moves and old PGs still being deleted as done. `--max-out N` caps the outgoing moves per
+- `--usage-ge PCT`: every OSD at PCT %USE or more. Each one gets the moves it needs to go below `--goal` (default:
+  2 below `--usage-ge`, so `--usage-ge 90` goes to 88), counting its running moves and old PGs still being deleted as done. `--max-out N` caps the outgoing moves per
   source (running ones count).
 - `--from OSDS`: `130` = every clean PG of osd.130; `node13` or `126-135` = every OSD in it; `52:4` = 4 outgoing
   moves in all for osd.52 (running ones count).

@@ -327,7 +327,7 @@ with contextlib.redirect_stdout(out):
 o = out.getvalue()
 check("balance --apply: changed PG dropped, clean one applied, up set checked",
       ran == [["ceph", "osd", "pg-upmap-items", "1.0", "0", "1"]] and "drop 1.1" in o and "1 of 1 PG have the planned up set" in o)
-check("balance output: header and table", "mean 13.8%" in o and "over the band 1 -> 1" in o and "SOURCE" in o and "TARGET" in o and "undo commands" in o)
+check("balance output: header and table", "mean 13.8%" in o and "over the band 1 → 1" in o and "SOURCE" in o and "TARGET" in o and "undo commands" in o)
 
 # 16. command() guards: down OSD in up (P1, P2), out target (P3); same-class, weight > 0 targets (A1)
 NO = bg.NONE
@@ -566,7 +566,7 @@ args = SimpleNamespace(cmd="drain", verbose=False, src={0: 2}, to="10,12", per_t
 fake([pg("1.0", [0, 2, 4], objs=1000, mis=600)] + four[1:])
 with contextlib.redirect_stdout(out):
     bg.do_drain(args)
-check("plan prints misplaced now -> after", "misplaced 5.00% -> 21.67% (estimate)" in out.getvalue())
+check("plan prints misplaced now -> after", "misplaced 5.00% → 21.67% (estimate)" in out.getvalue())
 first = four                                                    # plan: room for 2400 objects at 20% = 2 moves
 second = [pg("1.0", [0, 2, 4], objs=1000, mis=1000)] + four[1:]   # at apply misplaced is 1000: room for 1 more
 fake([first, second, second])
@@ -730,7 +730,7 @@ with contextlib.redirect_stdout(out_v):
 sys.argv = old
 o = out.getvalue()
 check("cancel table: osd.6 planned 12% -> 10% (-1 in), osd.4 planned 8% -> 10% (-1 out), 1 move -> 0",
-      "chunk moves: 1 now -> 0 after this change" in o and "osd.6     10.0    12.0 → 10.0      0       1 → 0        -1     0" in o
+      "copies moving: 1 now → 0 after this change" in o and "osd.6     10.0    12.0 → 10.0      0       1 → 0        -1     0" in o
       and "osd.4     10.0     8.0 → 10.0      1       0 → 1         0    -1" in o and "1.0 " not in o and "1.0 " in out_v.getvalue())
 
 # 34. the change table colors the signs on a terminal: red - (removes), green + (adds)
@@ -763,7 +763,7 @@ fake([pg("1.0", [0, 2, 6], [0, 2, 4], "active+remapped+backfill_wait"),
 out = io.StringIO()
 with contextlib.redirect_stdout(out):
     bg.do_check(SimpleNamespace(arg="6", pool=None, tier="disks", to_host_ids=None))
-check("check --tier disks counts only the hdd PG", "moving chunks: 1 into the targets, 0 outside them" in out.getvalue())
+check("check --tier disks counts only the hdd PG", "copies moving: 1 into the targets, 0 outside them" in out.getvalue())
 
 # 36. cancel / keep / restore end with the same line as drain and balance
 moving = [pg("1.0", [0, 2, 6], [0, 2, 4], "active+remapped+backfill_wait")]
@@ -1342,15 +1342,19 @@ for argv in (("drain", "--from", "0", "--to", "10"), ("remap", "1.0", "0", "10")
 code, o, _ = cli("drain", "--from", "0", "--to", "10", bal={"active": True, "mode": "upmap-read"})
 check("balancer on (upmap-read, 19+): drain exits 1 too", code == OFF)
 code, o, _ = cli("check", "--to", "10", bal={"active": True, "mode": "upmap"})
-check("balancer on: check only warns and goes on", code == 0 and "# warning: " + OFF in o and "moving chunks" in o)
+check("balancer on: check only warns and goes on", code == 0 and "# warning: " + OFF in o and "copies moving" in o)
 code, o, _ = cli("drain", "--from", "0", "--to", "10")
 check("balancer off: drain plans, no warning", code == 0 and "dry run" in o and "warning" not in o)
 code, o, _ = cli("drain", "--from", "0", "--to", "10", bal=lambda: sys.exit("ceph balancer status failed: timeout"))
 check("balancer status fails: a warning, drain still plans", code == 0 and "cannot read ceph balancer status" in o and "dry run" in o)
 grow = copy.deepcopy(POOLS)
 grow[0].update(pool_name="rep", pg_num=32, pg_num_target=64, pg_placement_num=32, pg_placement_num_target=64)
+code, o, _ = cli("drain", "--usage-ge", "36")
+check("drain --usage-ge 36 without --goal: goal 34 (2 below), not a fixed 88", code == 0 and "to below 34%" in o)
+code, o, _ = cli("drain", "--usage-ge", "90", "--goal", "80")
+check("drain --goal given: used as is", code == 0 and "to below 80%" in o)
 code, o, _ = cli("drain", "--from", "0", "--to", "10", pools=grow)
-check("pg_num 32 -> 64: drain warns and plans", code == 0 and "pool rep: pg_num 32 -> 64" in o and "dry run" in o)
+check("pg_num 32 -> 64: drain warns and plans", code == 0 and "pool rep: pg_num 32 → 64" in o and "dry run" in o)
 code, o, ran = cli("remove", "0", "--to", "10", "--apply", "--yes", pools=grow)
 check("pg_num 32 -> 64: remove --apply stops without --force, runs nothing",
       code == "stopped: pg_num or pgp_num is changing (--force to run anyway)" and ran == [])

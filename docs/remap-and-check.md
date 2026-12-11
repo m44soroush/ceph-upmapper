@@ -39,7 +39,7 @@ ceph-upmapper check --to-host-ids 18-19 --pool rep
 ceph-upmapper check --to none                    # every move is "outside"
 ```
 
-It counts the moving chunks (one per new OSD of each moving PG): how many go into the given OSDs, and how many
+It counts the moving copies (one per new OSD of each moving PG): how many go into the given OSDs, and how many
 go elsewhere, and lists up to 50 PGs with moves outside. Use it after you add hosts, to see how much of the
 backfill is side moves, before `keep --to`.
 
