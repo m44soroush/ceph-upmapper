@@ -10,9 +10,25 @@ readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.9"
 authors = [{name = "Mohammad Soroushzadeh"}]
+keywords = ["ceph", "upmap", "pg-upmap-items", "backfill", "recovery", "rebalance", "balancer", "drain",
+            "osd", "storage", "sre", "ops", "monitoring", "pgremapper"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: System Administrators",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: System :: Distributed Computing",
+    "Topic :: System :: Filesystems",
+    "Topic :: System :: Monitoring",
+    "Topic :: System :: Systems Administration",
+]
 
 [project.urls]
 Homepage = "https://github.com/m44soroush/ceph-upmapper"
+Documentation = "https://github.com/m44soroush/ceph-upmapper/tree/main/docs"
+Changelog = "https://github.com/m44soroush/ceph-upmapper/blob/main/CHANGELOG.md"
+Issues = "https://github.com/m44soroush/ceph-upmapper/issues"
 
 [project.scripts]
 ceph-upmapper = "ceph_upmapper.__main__:main"
