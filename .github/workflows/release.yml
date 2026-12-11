@@ -1,0 +1,21 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions: {id-token: write, contents: write}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12"}
+      - run: for t in tests/test_*.py; do python -B "$t" || exit 1; done
+      - name: tag matches __version__
+        run: test "${GITHUB_REF_NAME#v}" = "$(PYTHONPATH=src python -c 'import ceph_upmapper; print(ceph_upmapper.__version__)')"
+      - run: ./build.sh && pip install build && python -m build --outdir pypi
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with: {packages-dir: pypi/}
+      - run: gh release create "$GITHUB_REF_NAME" dist/ceph-upmapper --title "$GITHUB_REF_NAME" --notes "See CHANGELOG.md"
+        env: {GH_TOKEN: "${{ github.token }}"}

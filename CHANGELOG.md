@@ -2,7 +2,7 @@
 
 ## 0.1.0 - unreleased
 
-First public version. One file, Python 3.9+ standard library only. It also installs with pip (`pyproject.toml`).
+First public version. One file, Python 3.9+ standard library only. Also on PyPI: `pip install ceph-upmapper`.
 
 Commands:
 - `recovery-status`: the PG moves of each OSD, how far each backfill is (from `last_backfill`), slots, waits, `--eta`.

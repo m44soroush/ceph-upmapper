@@ -69,7 +69,7 @@ ceph-upmapper drain --tier hdd --usage-ge 90 --apply # run the plan
 
 If the default `python3` is older (for example 3.6 on RHEL 8), run it with a newer one: `python3.9 ceph-upmapper -h`.
 To build the file from source: `./build.sh` (it writes `dist/ceph-upmapper`).
-With pip instead: `pip install git+https://github.com/m44soroush/ceph-upmapper@v0.1.0` (in a venv or with `pipx`).
+Or from PyPI: `pipx install ceph-upmapper` (or `pip install ceph-upmapper` in a venv).
 
 ## Commands
 
