@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/logo.svg" alt="ceph-upmapper logo: an octopus moving a PG" width="120">
+</p>
+
 <h1 align="center">ceph-upmapper</h1>
 
 <p align="center">
