@@ -30,10 +30,12 @@ print(int(u[-'"$1"']), round(sum(u)/len(u)))'
 
 # --- inside the recording ---
 type_() { local i; for ((i = 0; i < ${#1}; i++)); do printf '%s' "${1:i:1}"; sleep "0.$(printf %02d $(($2 + RANDOM % ($3 - $2 + 1))))"; done; }  # TEXT MIN MAX: 1/100 s per key
-say() { printf '\n\033[1;36m▶ '; type_ "$1" 2 4; printf '\033[0m\n'; sleep 0.8; }   # not "#": the tool prints those
-run() { printf '\033[1;32m$\033[0m '; sleep 0.5; type_ "$1" 7 13; sleep 0.8; echo; eval "$1"; pause "${2:-6}"; }
+PROMPT=""   # set while an empty "$ " waits, like a shell after a command
+prompt() { printf '\033[1;32m$\033[0m '; PROMPT=1; }
+say() { [ -z "$PROMPT" ] || printf '\r\033[K'; PROMPT=""; printf '\n\033[1;36m▶ '; type_ "$1" 2 4; printf '\033[0m\n'; sleep 0.8; }   # not "#": the tool prints those
+run() { [ -n "$PROMPT" ] || prompt; sleep 0.5; type_ "$1" 7 13; sleep 0.8; echo; eval "$1"; prompt; pause "${2:-6}"; }
 pause() { local i; for ((i = 0; i < $1; i++)); do sleep 1; printf '\033[0m'; done; }  # output each second: agg cuts only idle time
-cls() { printf '\033[2J\033[H'; }
+cls() { printf '\033[2J\033[H'; PROMPT=""; }
 
 play_hero() {   # the moves already run (setup started a drain)
   say "Which PGs move where, how far each copy really is, and why a PG waits."
