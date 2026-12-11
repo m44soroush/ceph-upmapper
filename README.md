@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/m44soroush/ceph-upmapper/main/docs/demo/hero.gif" alt="A drain plan, then --apply, then recovery-status: each moving PG with its progress, its backfill slot, and why it waits" width="100%">
+  <img src="https://raw.githubusercontent.com/m44soroush/ceph-upmapper/main/docs/demo/hero.gif" alt="A drain plan, then --apply, then recovery-status: each moving PG, from where to where, its progress, why it waits, and the time left" width="100%">
 </p>
 
 A command line tool for Ceph operators. It shows every OSD and every moving PG: how far the copy really is, which
@@ -27,11 +27,11 @@ One Python file. No dependencies. Ceph 18 to 21.
 
 | You see this | ceph-upmapper |
 |---|---|
-| `ceph -s` says "4% misplaced". Which OSD is slow? Why does this PG wait? | **`recovery-status`** shows each OSD and PG: real progress, slots, the queue a PG waits in |
+| `ceph -s` says "4% misplaced". Which PGs move, from which OSD to which? Why does one wait? When does it end? | **`recovery-status`** shows each moving PG: from where to where, how far it really is, why it waits, and with `--eta` the time left |
 | Removing a host moves data twice, and also between the OSDs that stay | **`remove`** moves each PG once, with no side moves |
 | One OSD is at 90% while the others are at 60% | **`drain`** and **`balance`** move data by real %USE, not by PG count |
 | wpq and mclock OSDs need different recovery settings | **`recovery-speed`** writes the right keys for each OSD, and checks them |
-| A dead disk sends most of its rebuilds to one OSD | **`balance-degraded`** spreads them to OSDs on other hosts |
+| Your cluster is 85% full and a disk dies. Its rebuilds crowd onto a few OSDs. They copy only a few at a time, fill up to 90% and stop with `backfill_toofull`, and your data stays one copy short for much longer | **`balance-degraded`** moves the waiting rebuilds to quiet OSDs on other hosts, below the %USE limit you set |
 
 ## Install
 

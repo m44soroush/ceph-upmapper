@@ -11,7 +11,7 @@ ceph-upmapper recovery-status --tier ssd --usage-le 20     # new, empty ssd OSDs
 ceph-upmapper recovery-status --pool default.rgw.buckets.data --tier hdd
 ```
 
-![A drain plan, --apply, then recovery-status twice, 20 seconds apart](demo/hero.gif)
+![A drain plan, --apply, then recovery-status, and again with --eta for the time left](demo/hero.gif)
 
 ## When to use it
 

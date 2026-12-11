@@ -36,9 +36,8 @@ play_hero() {
   say "Watch every move: how far each PG really is, the backfill slots, and why a PG waits."
   run "ceph-upmapper recovery-status" 5
   cls
-  say "20 seconds later:"
-  sleep 20
-  run "ceph-upmapper recovery-status" 8
+  say "Again, with the time left (LEFT): --eta measures the speed for 20 seconds."
+  run "ceph-upmapper recovery-status --eta 20" 8
 }
 
 play_remove() {
@@ -83,7 +82,7 @@ case "${1:-}" in
 u=sorted(n["utilization"] for n in json.load(sys.stdin)["nodes"])
 print(int(u[-2]), round(sum(u)/len(u)))')
         export GE GOAL
-        size=176x30 ;;
+        size=186x30 ;;
       remove) size=176x32 ;;
       speed)
         d exec -i multi-ceph sh -c 'mkdir -p /etc/ceph-upmapper && cat > /etc/ceph-upmapper/speed.ini' <<'EOF'
