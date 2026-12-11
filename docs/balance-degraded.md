@@ -8,7 +8,7 @@ ceph-upmapper balance-degraded                                     # dry run: ev
 ceph-upmapper balance-degraded --osds node11 --max-in 2 --apply    # only the rebuilds that go to node11
 ```
 
-![balance-degraded: rebuilds wait for one OSD, the plan, --apply, the rebuilds spread out](demo/degraded.gif)
+![balance-degraded: rebuilds wait for one OSD; --apply spreads them to OSDs on other hosts](demo/degraded.gif)
 
 ## The problem it solves
 

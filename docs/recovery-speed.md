@@ -13,6 +13,10 @@ ceph-upmapper recovery-speed reset --osds node13 --apply  # remove every speed k
 
 ![recovery-speed: show, a profile file, --apply with its check, show again](demo/speed.gif)
 
+On a cluster with wpq and mclock OSDs, one profile sets the right keys for each:
+
+![recovery-speed with wpq and mclock OSDs](demo/speed-mclock.gif)
+
 ## Why it exists
 
 - **wpq and mclock need different keys.** On wpq, `osd_recovery_sleep*` slows recovery down. On mclock, every

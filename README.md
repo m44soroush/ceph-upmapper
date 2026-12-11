@@ -81,25 +81,31 @@ names (host, rack, root).
 <details>
 <summary><b>drain</b>: move data off the fullest OSDs, plan first</summary>
 <br>
-<img src="docs/demo/drain.gif" alt="drain: the plan, then --apply: it asks, applies, checks, and writes an undo file" width="100%">
+<img src="docs/demo/drain.gif" alt="drain --apply: the plan, the question, then it applies, checks, and writes an undo file" width="100%">
 </details>
 
 <details>
 <summary><b>remove</b>: take a host out for good, each PG moves once</summary>
 <br>
-<img src="docs/demo/remove.gif" alt="remove: the dry run with its steps, then --apply, then recovery-status of the removed host" width="100%">
+<img src="docs/demo/remove.gif" alt="remove --apply: the steps, the question, then recovery-status of the removed host" width="100%">
 </details>
 
 <details>
-<summary><b>recovery-speed</b>: one command for wpq and mclock OSDs</summary>
+<summary><b>recovery-speed</b>: show and set the recovery speed, with your own profiles</summary>
 <br>
-<img src="docs/demo/speed.gif" alt="recovery-speed: the speed of each OSD, a profile file, apply, and the check after" width="100%">
+<img src="docs/demo/speed.gif" alt="recovery-speed: the speed of each OSD, a profile file, apply with its check, and the new values" width="100%">
+</details>
+
+<details>
+<summary><b>recovery-speed</b> on a cluster with wpq and mclock OSDs: one profile for both</summary>
+<br>
+<img src="docs/demo/speed-mclock.gif" alt="recovery-speed with wpq and mclock OSDs: each gets the right settings from one profile" width="100%">
 </details>
 
 <details>
 <summary><b>balance-degraded</b>: a disk died, spread its rebuilds</summary>
 <br>
-<img src="docs/demo/degraded.gif" alt="balance-degraded: rebuilds wait for one OSD, the plan, apply, the rebuilds spread out" width="100%">
+<img src="docs/demo/degraded.gif" alt="balance-degraded: rebuilds wait for one OSD; --apply spreads them to OSDs on other hosts" width="100%">
 </details>
 
 ## Safe by default

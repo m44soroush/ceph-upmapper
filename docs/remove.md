@@ -9,7 +9,7 @@ ceph-upmapper recovery-status --osds node37     # watch the moves
 ceph orch osd rm 6 7 --zap                             # any time, by hand
 ```
 
-![remove: the dry run with its steps, --apply, then recovery-status of the host](demo/remove.gif)
+![remove --apply: the steps, the question, then recovery-status of the host](demo/remove.gif)
 
 ## The problem it solves
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Records the demo GIFs in docs/demo/ on the multi.sh lab. Needs asciinema 3 and agg.
-#   lab/demo.sh hero|drain|remove|speed|degraded   (env as multi.sh: MULTI_VM, IMAGE, REPO_DIR, TAG)
+#   lab/demo.sh hero|drain|remove|speed|speed-mclock|degraded   (env as multi.sh: MULTI_VM, IMAGE, REPO_DIR, TAG)
 # Each demo makes the lab again, so it removes the multi-ceph container first.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -40,44 +40,50 @@ play_hero() {   # the moves already run (setup started a drain)
   run "ceph-upmapper recovery-status" 12
   cls
   say "With --eta: the time left (it measures the speed for 20 seconds)."
-  run "ceph-upmapper recovery-status --eta 20" 15
+  run "ceph-upmapper recovery-status --eta 20" 2
 }
 
 play_drain() {
-  say "Some OSDs are fuller than others. First a plan: nothing changes without --apply."
-  run "ceph-upmapper drain --device-class hdd --usage-ge $GE --goal $GOAL" 10
-  cls
-  say "Run it: it asks, reads the cluster again, applies, checks, and writes an undo file."
-  run "ceph-upmapper drain --device-class hdd --usage-ge $GE --goal $GOAL --apply" 10
+  say "Move data off every hdd OSD at $GE% or more, until it is below $GOAL%. It shows the plan and asks first."
+  run "ceph-upmapper drain --device-class hdd --usage-ge $GE --goal $GOAL --apply" 2
 }
 
 play_remove() {
-  say "Remove a host for good. Each PG moves once, and no PG moves between the other OSDs."
-  run "ceph-upmapper remove osd-node6" 10
-  cls
+  say "Remove the host osd-node6 for good. Each PG moves once, and no PG moves between the other OSDs."
   run "ceph-upmapper remove osd-node6 --apply" 8
   cls
-  run "ceph-upmapper recovery-status --osds osd-node6 --no-balance" 14
+  say "Watch the PGs move off osd-node6."
+  run "ceph-upmapper recovery-status --osds osd-node6" 2
 }
 
 play_speed() {
-  say "The recovery speed of each OSD, for wpq and mclock OSDs."
+  say "The recovery speed of each OSD: backfill slots, max active and sleep."
   run "ceph-upmapper recovery-speed" 8
   say "Your own speed profiles, in an INI file."
   run "cat /etc/ceph-upmapper/speed.ini" 6
+  say "Make all hdd OSDs recover fast. It asks first, then checks the values."
   run "ceph-upmapper recovery-speed fast --device-class hdd --apply" 7
-  run "ceph-upmapper recovery-speed" 12
+  run "ceph-upmapper recovery-speed" 2
+}
+
+play_speed-mclock() {
+  say "Some OSDs use wpq and some mclock: they need different settings."
+  run "ceph-upmapper recovery-speed" 8
+  say "One profile works for both: wpq OSDs get the slots and sleep, mclock OSDs the mclock profile."
+  run "cat /etc/ceph-upmapper/speed.ini" 6
+  run "ceph-upmapper recovery-speed fast --device-class hdd --apply" 7
+  run "ceph-upmapper recovery-speed" 2
 }
 
 play_degraded() {
-  say "A disk died, and most rebuilds of its missing copies wait for one OSD."
-  run "ceph-upmapper recovery-status --no-pgs --no-balance" 9
-  say "Spread them: keep a few per OSD, move the others to OSDs on other hosts."
-  run "ceph-upmapper balance-degraded" 10
+  say "A disk died. Most rebuilds of its missing copies wait for one OSD (the IN column)."
+  run "ceph-upmapper recovery-status --no-pgs" 9
   cls
+  say "Spread them: keep a few on each OSD, move the others to OSDs on other hosts."
   run "ceph-upmapper balance-degraded --apply" 8
   cls
-  run "ceph-upmapper recovery-status --no-pgs --no-balance" 14
+  say "The rebuilds are spread out now."
+  run "ceph-upmapper recovery-status --no-pgs" 2
 }
 
 case "${1:-}" in
@@ -86,8 +92,8 @@ case "${1:-}" in
       python3 lab/answer-yes.py "${DOCKER[@]}" exec -it -e COLUMNS="$(tput cols)" multi-ceph python3 /repo/dist/ceph-upmapper "$@"; }
     cat() { d exec multi-ceph cat "$@"; }
     "play_$2" ;;
-  hero | drain | remove | speed | degraded)
-    [ "$1" != speed ] || export MCLOCK_OSDS="4 5"   # two mclock OSDs, the others wpq
+  hero | drain | remove | speed | speed-mclock | degraded)
+    [ "$1" != speed-mclock ] || export MCLOCK_OSDS="4 5"   # two mclock OSDs, the others wpq (the lab default)
     setup
     case $1 in
       hero)   # moves already running when the recording starts: the 3 fullest OSDs drain (not filmed)
@@ -100,20 +106,12 @@ case "${1:-}" in
         export GE GOAL
         size=150x30 ;;
       remove) size=176x32 ;;
-      speed)
-        d exec -i multi-ceph sh -c 'mkdir -p /etc/ceph-upmapper && cat > /etc/ceph-upmapper/speed.ini' <<'EOF'
-[slow]
-max_backfills = 1
-max_active = 1
-sleep = 0.5
-mclock_profile = high_client_ops
-
-[fast]
-max_backfills = 3
-max_active = 3
-sleep = 0
-mclock_profile = high_recovery_ops
-EOF
+      speed | speed-mclock)
+        ini=$'[slow]\nmax_backfills = 1\nmax_active = 1\nsleep = 0.5\n'
+        [ "$1" = speed ] || ini+=$'mclock_profile = high_client_ops\n'
+        ini+=$'\n[fast]\nmax_backfills = 3\nmax_active = 3\nsleep = 0\n'
+        [ "$1" = speed ] || ini+=$'mclock_profile = high_recovery_ops\n'
+        printf '%s' "$ini" | d exec -i multi-ceph sh -c 'mkdir -p /etc/ceph-upmapper && cat > /etc/ceph-upmapper/speed.ini'
         size=150x34 ;;
       degraded)
         q osd set nobackfill
@@ -124,7 +122,7 @@ EOF
     esac
     mkdir -p docs/demo
     asciinema rec --headless --window-size "$size" -i 2 -q --overwrite -c "$0 play $1" "docs/demo/$1.cast"
-    agg --theme github-dark --font-size 14 --idle-time-limit 2 --last-frame-duration 3 "docs/demo/$1.cast" "docs/demo/$1.gif" >/dev/null 2>&1
+    agg --theme github-dark --font-size 14 --idle-time-limit 2 --last-frame-duration 15 "docs/demo/$1.cast" "docs/demo/$1.gif" >/dev/null 2>&1
     ;;
-  *) echo "usage: lab/demo.sh hero | drain | remove | speed | degraded" >&2; exit 1 ;;
+  *) echo "usage: lab/demo.sh hero | drain | remove | speed | speed-mclock | degraded" >&2; exit 1 ;;
 esac
