@@ -62,7 +62,7 @@ play_speed() {
   run "ceph-upmapper recovery-speed" 8
   say "Your own speed profiles, in an INI file."
   run "cat /etc/ceph-upmapper/speed.ini" 6
-  say "Make all hdd OSDs recover fast. It asks first, then checks the values."
+  say "Make all hdd OSDs recover fast. It asks first. Runtime values: an OSD restart brings back the old speed."
   run "ceph-upmapper recovery-speed fast --device-class hdd --apply" 7
   run "ceph-upmapper recovery-speed" 2
 }
