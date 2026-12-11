@@ -4,16 +4,16 @@ __doc__ = f"""Plan and apply PG moves with ordered pg-upmap-items. An alternativ
 Nothing changes without --apply. Run `{NAME} COMMAND -h` for the options and notes of one command."""
 
 MAIN = f"""examples:
-  {NAME} remove  940 --tier hdd                        # empty osd.940 for good, then ceph orch osd rm --zap
-  {NAME} drain   --tier hdd --usage-ge 90 --goal 88    # move data off the full OSDs
-  {NAME} drain   --tier hdd --from node13              # move every PG off a host, to the emptiest OSDs
-  {NAME} balance --tier hdd                            # even out %USE
-  {NAME} balance-degraded --osds node11                # spread the rebuilds that pile up on node11
-  {NAME} cancel-backfill --include-osds 194,195        # stop the moves from or to osd.194/195
-  {NAME} snapshot before.json                          # before a CRUSH change ...
-  {NAME} restore before.json --apply                   # ... and after it: undo its moves
+  {NAME} remove  940 --device-class hdd                      # empty osd.940 for good, then ceph orch osd rm --zap
+  {NAME} drain   --device-class hdd --usage-ge 90 --goal 88  # move data off the full OSDs
+  {NAME} drain   --device-class hdd --from node13            # move every PG off a host, to the emptiest OSDs
+  {NAME} balance --device-class hdd                          # even out %USE
+  {NAME} balance-degraded --osds node11                      # spread the rebuilds that pile up on node11
+  {NAME} cancel-backfill --include-osds 194,195              # stop the moves from or to osd.194/195
+  {NAME} snapshot before.json                                # before a CRUSH change ...
+  {NAME} restore before.json --apply                         # ... and after it: undo its moves
 
---tier: a CRUSH device class, or your own name for one from CEPH_TIERS="fast=ssd,big=hdd".
+--device-class (or --tier): a CRUSH device class, or your own name for one from CEPH_TIERS="fast=ssd,big=hdd".
 """
 
 COMMON = """
@@ -24,7 +24,7 @@ change touches ssd OSDs --batch 10 --concurrency 1 --sleep 10 (busy cluster: --c
 OSD lists: ids, ranges (126-135), CRUSH bucket names (host, rack, root ...); --...-host-ids takes host numbers (13 or 18-20).
 A target is up+in, has crush weight > 0, and has the same device class and CRUSH root as the source.
 Pools whose CRUSH rule has more than one choose or take step are not changed.
---tier: a CRUSH device class, or your own name for one from CEPH_TIERS="fast=ssd,big=hdd".
+--device-class (or --tier): a CRUSH device class, or your own name for one from CEPH_TIERS="fast=ssd,big=hdd".
 """
 
 STOP = """
@@ -38,10 +38,10 @@ EXCLUDE = "--exclude-backfilling leaves those alone and stops only the waiting o
 
 NOTES = {
     "drain": f"""examples:
-  {NAME} drain --tier hdd --usage-ge 90 --goal 88             # every OSD >= 90% until it is below 88%
-  {NAME} drain --tier hdd --from node13 --exclude-osds 130    # a whole host, never to osd.130
-  {NAME} drain --tier hdd --from-host-ids 13 --to node18,node19
-  {NAME} drain --pool 12 --from 52:4,49:3 --apply             # 4 and 3 outgoing moves in all
+  {NAME} drain --device-class hdd --usage-ge 90 --goal 88           # every OSD >= 90% until it is below 88%
+  {NAME} drain --device-class hdd --from node13 --exclude-osds 130  # a whole host, never to osd.130
+  {NAME} drain --device-class hdd --from-host-ids 13 --to node18,node19
+  {NAME} drain --pool 12 --from 52:4,49:3 --apply                   # 4 and 3 outgoing moves in all
 
 notes:
 --from OSD = all of it; OSD:N = N outgoing moves in all (running ones count); a host or range = all of every OSD
@@ -51,8 +51,8 @@ Only active+clean PGs move; PGs whose primary has a free slot go first; the empt
 Old PGs that a source still deletes count as freed. --max-misplaced PCT stops planning at that misplaced %.
 """,
     "balance": f"""examples:
-  {NAME} balance --tier hdd                                   # plan
-  {NAME} balance --tier hdd --exclude-osds 130 --max-misplaced 0.5 --max-moves 10 --apply
+  {NAME} balance --device-class hdd  # plan
+  {NAME} balance --device-class hdd --exclude-osds 130 --max-misplaced 0.5 --max-moves 10 --apply
 
 notes:
 Evens out the real %USE (Ceph's balancer evens out PG counts). Running moves count as done. It moves clean PG
@@ -78,9 +78,9 @@ Skipped (counted in the plan): PGs that recover in place, have more than one new
 It does not run while the mgr balancer is on in upmap mode.
 """,
     "remove": f"""examples:
-  {NAME} remove 940 --tier hdd                                      # plan
-  {NAME} remove node81,866 --tier hdd --exclude-host-ids 82 --max-use 80 --apply
-  {NAME} remove node37 --tier ssd --step 2 --step-sleep 30 --apply  # 2 OSDs per reweight, 30 s between
+  {NAME} remove 940 --device-class hdd                                      # plan
+  {NAME} remove node81,866 --device-class hdd --exclude-host-ids 82 --max-use 80 --apply
+  {NAME} remove node37 --device-class ssd --step 2 --step-sleep 30 --apply  # 2 OSDs per reweight, 30 s between
   then, any time: ceph orch osd rm 940 --zap      # it waits until the OSD is empty, moves no data, so it is fast
 
 notes:
@@ -96,9 +96,9 @@ is skipped; one that PGs still map to stops it, and so do degraded PGs, PGs with
 It does not run while the mgr balancer is on in upmap mode: it can change the pins later.
 """,
     "cancel-backfill": f"""examples:
-  {NAME} cancel-backfill                                               # plan: stop every move
-  {NAME} cancel-backfill --include-osds 194,195 --apply                # only the moves from or to osd.194/195
-  {NAME} cancel-backfill --tier ssd --apply                            # only the moves of one tier
+  {NAME} cancel-backfill                                 # plan: stop every move
+  {NAME} cancel-backfill --include-osds 194,195 --apply  # only the moves from or to osd.194/195
+  {NAME} cancel-backfill --device-class ssd --apply      # only the moves of one device class
 """ + STOP + EXCLUDE,
     "keep": f"""examples:
   {NAME} keep --to node18,node19                              # plan: stop the moves to other OSDs
@@ -705,11 +705,11 @@ def human(b):                                     # like status: 162G, 5.4T, 100
 
 
 def tier_class(st, tier):
-    """The device class of a --tier; exits when no OSD has it."""
+    """The device class of a --device-class; exits when no OSD has it."""
     cls = ALIAS.get(tier, tier)
     classes = {n.get("device_class") for n in st.nodes.values() if n["type"] == "osd"} - {None}
     if cls not in classes:
-        sys.exit(f"unknown --tier {tier}: no OSD has that device class (use one of: {', '.join(sorted(classes | set(ALIAS)))})")
+        sys.exit(f"unknown --device-class {tier}: no OSD has that device class (use one of: {', '.join(sorted(classes | set(ALIAS)))})")
     return cls
 
 def load(st, pool=None, tier_osds=None, keep_small=False):
@@ -930,7 +930,7 @@ def pool_id(st, spec):
     return ids[0] if ids else sys.exit(f"unknown pool: {spec}")
 
 def tier_of(st, tier):
-    """OSD ids of a --tier (its CRUSH device class), or None."""
+    """OSD ids of a --device-class (its CRUSH device class), or None."""
     if not tier:
         return None
     cls = tier_class(st, tier)
@@ -1327,7 +1327,7 @@ def slow_ops():
 
 def host_osds(st, spec, tier):
     """OSD ids of the hosts with these numbers (the last number in the host name, like status
-    --host-ids): "13,18-20". With --tier only OSDs of that tier; two hosts with one number need --tier."""
+    --host-ids): "13,18-20". With --device-class only OSDs of that class; two hosts with one number need --device-class."""
     if not spec:
         return set()
     nums = set()
@@ -1345,9 +1345,9 @@ def host_osds(st, spec, tier):
                 and (cls is None or st.nodes[o].get("device_class") == cls)}
         names = sorted({h["name"] for h in hosts for o in h.get("children", []) if o in osds})
         if not names:
-            sys.exit(f"no host with number {n}" + (f" in tier {tier}" if tier else ""))
+            sys.exit(f"no host with number {n}" + (f" in device class {tier}" if tier else ""))
         if len(names) > 1:
-            sys.exit(f"host number {n} matches {', '.join(names)}: add --tier or use the full host name")
+            sys.exit(f"host number {n} matches {', '.join(names)}: add --device-class or use the full host name")
         out |= osds
     return out
 
@@ -1451,7 +1451,7 @@ def balance_plan(st, tier_osds, *, targets=None, band=2, max_moves=None, usage_g
     """Greedy on the projected %USE (running moves count as done): move one clean shard at a time off the
     fullest OSD above mean+band (onto the emptiest below mean-band when none is above), the move that
     lowers sum(size * (use - mean)^2) most, with no target above mean+band and no source below mean-band.
-    The mean is per CRUSH root (moves stay inside one), over the roots that hold the tier's PGs."""
+    The mean is per CRUSH root (moves stay inside one), over the roots that hold the device class's PGs."""
     df, chunk, out_now, in_now, busy, out_b, in_b, clean = load(st, pool, tier_osds)
     roots = {st.root.get(o) for p in st.pgs if pool in (None, pool_of(p["pgid"])) for o in p["up"] if o in tier_osds}
     osds = [o for o in sorted(tier_osds) if df.get(o, {}).get("kb") and st.usable(o) and st.root[o] in roots]
@@ -1718,7 +1718,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog=NAME, description=__doc__, epilog=MAIN, formatter_class=fmt)
     sub = ap.add_subparsers(dest="cmd", required=True, metavar="command")
     to = "OSD ids, ranges (10-19), CRUSH bucket names (host, rack, root ...)"
-    hostids = "13 or 18-20 (add --tier when two tiers share a number)"
+    hostids = "13 or 18-20 (add --device-class when two classes share a number)"
     def apply_opts(p, pool=True):
         p.add_argument("--apply", action="store_true", help="make the change (default: only show the plan)")
         p.add_argument("--yes", action="store_true", help="do not ask before --apply")
@@ -1759,14 +1759,14 @@ def main(argv=None):
             p.add_argument("--to-host-ids", metavar="IDS", help=f"the same, by host number: {hostids}")
             if name == "check":
                 p.add_argument("--pool", help="only this pool (id or name)")
-                p.add_argument("--tier", "--device-class", help="only PGs whose OSDs are all in this tier")
+                p.add_argument("--device-class", "--tier", dest="tier", metavar="CLASS", help="only PGs whose OSDs are all in this device class")
         if name in ("keep", "cancel-backfill"):
             p.add_argument("--exclude-backfilling", action="store_true",
                            help="leave PGs that are backfilling now alone: stop only the waiting ones (backfill_wait)")
         if name in ("restore", "keep", "cancel-backfill", "remap"):
             apply_opts(p, pool=name != "remap")
             if name != "remap":
-                p.add_argument("--tier", "--device-class", help="only PGs whose OSDs are all in this tier")
+                p.add_argument("--device-class", "--tier", dest="tier", metavar="CLASS", help="only PGs whose OSDs are all in this device class")
             p.add_argument("-v", "--verbose", action="store_true", help="also show each PG and its ceph command")
     helptext = "move clean PGs off full OSDs (--usage-ge) or off --from OSDs / hosts"
     p = sub.add_parser("drain", help=helptext, description=helptext, epilog=NOTES["drain"], formatter_class=fmt)
@@ -1781,18 +1781,18 @@ def main(argv=None):
                    help="with --usage-ge: moves until the OSD is below PCT (default 88)")
     p.add_argument("--max-out", type=count(int), metavar="N",
                    help="max outgoing moves per source in all, running ones count (default no limit)")
-    p.add_argument("--to", metavar="OSDS", help=f"only these targets (default: the emptiest of the tier): {to}")
+    p.add_argument("--to", metavar="OSDS", help=f"only these targets (default: the emptiest of the device class): {to}")
     p.add_argument("--to-host-ids", metavar="IDS", help=f"the same, by host number: {hostids}")
-    p.add_argument("--tier", "--device-class", help="only PGs and targets of this tier")
+    p.add_argument("--device-class", "--tier", dest="tier", metavar="CLASS", help="only PGs and targets of this device class")
     drain = p
     # argparse %-formats help but not description: "% ()" turns %% into % there too
-    helptext = "even out the %%USE of a tier: move clean PG shards off the fullest"
+    helptext = "even out the %%USE of a device class: move clean PG shards off the fullest"
     p = sub.add_parser("balance", help=helptext, description=helptext % (), epilog=NOTES["balance"], formatter_class=fmt)
-    p.add_argument("--tier", "--device-class", required=True, help="the OSDs to even out and the PGs to move")
+    p.add_argument("--device-class", "--tier", dest="tier", metavar="CLASS", required=True, help="the OSDs to even out and the PGs to move")
     p.add_argument("--band", type=count(float), default=2, metavar="PCT",
                    help="goal: every OSD within the mean of its CRUSH root +- PCT %%USE (default 2)")
     p.add_argument("--max-moves", type=count(int), metavar="N", help="max new moves in this run (default no limit)")
-    p.add_argument("--to", metavar="OSDS", help=f"only these targets (default: every OSD of the tier): {to}")
+    p.add_argument("--to", metavar="OSDS", help=f"only these targets (default: every OSD of the device class): {to}")
     p.add_argument("--to-host-ids", metavar="IDS", help=f"the same, by host number: {hostids}")
     p.add_argument("--usage-ge", type=count(float), metavar="PCT", help="only sources at >= PCT %%USE")
     p.add_argument("--max-out", type=count(int), metavar="N", help="max outgoing moves per source in all (default no limit)")
@@ -1817,7 +1817,7 @@ def main(argv=None):
     p.add_argument("--to-host-ids", metavar="IDS", help=f"the same, by host number: {hostids}")
     p.add_argument("--exclude-osds", metavar="OSDS", help=f"never move a rebuild to these: {to}")
     p.add_argument("--exclude-host-ids", metavar="IDS", help=f"the same, by host number: {hostids}")
-    p.add_argument("--tier", "--device-class", help="only PGs whose OSDs are all in this tier")
+    p.add_argument("--device-class", "--tier", dest="tier", metavar="CLASS", help="only PGs whose OSDs are all in this device class")
     p.add_argument("--max-in", type=count(int), default=2, metavar="N",
                    help="incoming moves an OSD keeps, running ones count; a new OSD may go above it only while it has fewer than the old one (default 2)")
     p.add_argument("--max-use", type=count(float), default=85, metavar="PCT",
@@ -1827,11 +1827,11 @@ def main(argv=None):
     helptext = "empty OSDs for good: each PG moves once, then ceph orch osd rm --zap is fast"
     p = sub.add_parser("remove", help=helptext, description=helptext, epilog=NOTES["remove"], formatter_class=fmt)
     p.add_argument("osds", metavar="OSDS", help=f"the OSDs to empty: {to}")
-    p.add_argument("--to", metavar="OSDS", help=f"only these targets (default: the emptiest of the tier): {to}")
+    p.add_argument("--to", metavar="OSDS", help=f"only these targets (default: the emptiest of the device class): {to}")
     p.add_argument("--to-host-ids", metavar="IDS", help=f"the same, by host number: {hostids}")
     p.add_argument("--exclude-osds", metavar="OSDS", help=f"never move data to these: {to}")
     p.add_argument("--exclude-host-ids", metavar="IDS", help=f"the same, by host number: {hostids}")
-    p.add_argument("--tier", "--device-class", help="only targets of this tier")
+    p.add_argument("--device-class", "--tier", dest="tier", metavar="CLASS", help="only targets of this device class")
     p.add_argument("--max-use", type=count(float), default=85, metavar="PCT",
                    help="skip a target at PCT %%USE after the moves (default 85)")
     p.add_argument("--force", action="store_true", help="run even when PGs are degraded, some PGs find no target, or pg_num is changing")

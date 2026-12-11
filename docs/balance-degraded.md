@@ -80,7 +80,7 @@ A rebuild adds no misplaced objects (the copy is missing anyway), so the misplac
 
 - `--osds OSDS`: only the rebuilds that go to these OSDs now (default: all).
 - `--to`, `--to-host-ids`: only these new OSDs. `--exclude-osds`, `--exclude-host-ids`: never these.
-- `--tier`: only PGs whose OSDs are all in this tier. `--pool`: only this pool.
+- `--device-class`: only PGs whose OSDs are all in this device class. `--pool`: only this pool.
 - `--max-in N` (default 2), `--max-use PCT` (default 85): see above.
 - `--apply`, `--yes`, `-v`, pacing.
 

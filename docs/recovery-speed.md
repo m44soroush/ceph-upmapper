@@ -4,11 +4,11 @@ Shows or sets the recovery and backfill speed of OSDs, for both schedulers (wpq 
 OSDs really use the new values.
 
 ```bash
-ceph-upmapper recovery-speed                                   # the speed settings of every OSD
-ceph-upmapper recovery-speed slow --tier hdd                   # what profile [slow] would change (dry run)
-ceph-upmapper recovery-speed slow --tier hdd --apply
+ceph-upmapper recovery-speed                              # the speed settings of every OSD
+ceph-upmapper recovery-speed slow --device-class hdd      # what profile [slow] would change (dry run)
+ceph-upmapper recovery-speed slow --device-class hdd --apply
 ceph-upmapper recovery-speed set --osds 3,5 --max-backfills 3 --apply
-ceph-upmapper recovery-speed reset --osds node13 --apply       # remove every speed key at osd.N of these OSDs
+ceph-upmapper recovery-speed reset --osds node13 --apply  # remove every speed key at osd.N of these OSDs
 ```
 
 ![recovery-speed: show, a profile file, --apply with its check, show again](demo/speed.gif)
@@ -37,7 +37,7 @@ right ones for each OSD.
 | `set` | sets only the values given (`--max-backfills`, `--max-active`, `--sleep`, `--mclock-profile`); never removes |
 | `reset` | removes every speed key at `osd.N` of the chosen OSDs |
 
-Choose the OSDs with `--tier`, `--osds` or `--all` (the default of `show`). Down OSDs are skipped.
+Choose the OSDs with `--device-class`, `--osds` or `--all` (the default of `show`). Down OSDs are skipped.
 
 `show` prints one line per group of OSDs with the same settings: OSDS (for example `osd.0-11,14 (13)`), SCHED
 (wpq or mclock), PROFILE (the mclock profile), OVERRIDE (`osd_mclock_override_recovery_settings`), BACKFILLS,

@@ -26,11 +26,11 @@ Examples:
   {0} --usage-ge 90
   {0} --osds 142,147 --eta
   {0} --host-ids 18-20 --no-pgs
-  {0} --tier ssd --usage-le 20 --no-pgs
-  {0} --pool default.rgw.buckets.data --tier hdd
+  {0} --device-class ssd --usage-le 20 --no-pgs
+  {0} --pool default.rgw.buckets.data --device-class hdd
 
 Filters (combine them). Narrow filters make the list smaller: only OSDs that have a move.
-  --tier TIER       a CRUSH device class (hdd, ssd ...) or a name from CEPH_TIERS; also --device-class
+  --device-class C  a CRUSH device class (hdd, ssd ...) or a name from CEPH_TIERS; also --device-class
   --pool POOL       only the moves of this pool (name or id)
 Pick filters show the OSDs they pick, also without a move (and no BALANCE block):
   --osds OSDS       OSD ids, ranges (142,147 or 126-135), CRUSH bucket names (node19,rack2 ...)
@@ -43,7 +43,7 @@ Pick filters show the OSDs they pick, also without a move (and no BALANCE block)
 Output:
   --sort KEY        use (default), size (data moving) or after: biggest first
   --no-pgs          only the OSD lines
-  --no-balance      hide the BALANCE block (%USE spread of all OSDs of each tier, now and after the moves)
+  --no-balance      hide the BALANCE block (%USE spread of all OSDs of each device class, now and after the moves)
   --eta [SEC]       add LEFT, the time to finish: measures the speed over SEC seconds (default 60)
   --no-settings     hide SLOTS and ACTIVE/SLEEP and the waits (faster: it asks no OSD)
   --no-color        no colors (also when not a terminal, or NO_COLOR is set)
@@ -63,7 +63,7 @@ PG lines: "waits: target 188 3/3 +5" = the slot queue it waits in; "waits: ?" = 
 one target per line (paired in number order: Ceph does not say which copy replaces which).
 BALANCE: ├ lowest, ┤ highest, ═ the middle half of the OSDs, ● the middle OSD. Needs a wide terminal for the line.
 HOST drops the start that all host names share. %USE: red >= 90, yellow >= 85.
-CEPH_TIERS="fast=ssd,big=hdd": --tier fast is --tier ssd, and TIER shows fast.
+CEPH_TIERS="fast=ssd,big=hdd": --device-class fast is ssd, and TIER shows fast.
 """
 TIER = {v: k for k, v in ALIAS.items()}      # device class -> the name shown
 STATUS_TTY = sys.stderr.isatty()
@@ -725,7 +725,7 @@ def _main(argv):
     cls = ALIAS.get(o["tier"], o["tier"])
     if cls and not any(n.get("device_class") == cls for n in df["nodes"]):
         names = sorted({n.get("device_class") for n in df["nodes"] if n.get("device_class")} | set(ALIAS))
-        die(f"unknown --tier {o['tier']}: no OSD has that device class (use one of: {', '.join(names)})")
+        die(f"unknown --device-class {o['tier']}: no OSD has that device class (use one of: {', '.join(names)})")
     pool_id = ""
     if o["pool"]:
         pool_id = next((str(p["pool_id"]) for p in pools if str(p["pool_id"]) == o["pool"] or p["pool_name"] == o["pool"]), "")

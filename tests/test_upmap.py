@@ -791,14 +791,14 @@ try:
     bg.host_osds(st4, "5", None); amb = ""
 except SystemExit as e:
     amb = str(e)
-check("host_osds: number 5 on two hosts needs --tier", "lab-osd5, other-osd5" in amb and "--tier" in amb)
+check("host_osds: number 5 on two hosts needs --tier", "lab-osd5, other-osd5" in amb and "--device-class" in amb)
 check("host_osds: number 5 with --tier disks = lab-osd5 only (osd 10, 11)", bg.host_osds(st4, "5", "disks") == {10, 11})
 check("--tier takes the device class too: hdd = disks", bg.tier_of(st4, "hdd") == bg.tier_of(st4, "disks") and 12 not in bg.tier_of(st4, "hdd"))
 try:
     bg.tier_of(st4, "nvme"); bad = ""
 except SystemExit as e:
     bad = str(e)
-check("--tier with no such device class: error that lists the classes and names", "unknown --tier nvme" in bad and "disks, flash, hdd, ssd" in bad)
+check("--tier with no such device class: error that lists the classes and names", "unknown --device-class nvme" in bad and "disks, flash, hdd, ssd" in bad)
 st4.nodes[-11]["name"] = "lab-osd1-index"                                          # number not at the end
 check("host_osds: the last number in the name (lab-osd1-index = 1)", bg.host_osds(st4, "1", None) == {2, 3})
 st4.nodes[-11]["name"] = "lab-osd1"

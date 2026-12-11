@@ -1,11 +1,11 @@
 # balance
 
-Evens out the real %USE of the OSDs of one tier, by moving clean PG shards off the fullest OSDs.
+Evens out the real %USE of the OSDs of one device class, by moving clean PG shards off the fullest OSDs.
 
 ```bash
-ceph-upmapper balance --tier hdd                                   # plan
-ceph-upmapper balance --tier hdd --max-moves 10 --apply
-ceph-upmapper balance --tier hdd --exclude-osds 130 --max-misplaced 0.5 --max-moves 10 --apply
+ceph-upmapper balance --device-class hdd  # plan
+ceph-upmapper balance --device-class hdd --max-moves 10 --apply
+ceph-upmapper balance --device-class hdd --exclude-osds 130 --max-misplaced 0.5 --max-moves 10 --apply
 ```
 
 ## When to use it
@@ -19,7 +19,7 @@ about compression, supports rules with many steps, and keeps PG counts near the 
 
 ## How it works
 
-1. **The mean.** For each CRUSH root that holds the tier's PGs, it takes the mean %USE of the tier's up+in OSDs
+1. **The mean.** For each CRUSH root that holds the device class's PGs, it takes the mean %USE of the device class's up+in OSDs
    (moves never cross roots). Running moves count as done. On sources, old PGs still being deleted count as freed.
    The goal is every OSD within the mean plus or minus `--band` (default 2).
 2. **Pick the next move**, one at a time:
@@ -38,7 +38,7 @@ standard deviation), the SOURCE and TARGET tables, and for the OSDs still outsid
 
 ## Options
 
-- `--tier TIER` (required): the OSDs to even out and the PGs to move.
+- `--device-class CLASS` (required): the OSDs to even out and the PGs to move.
 - `--band PCT`: the goal around the mean (default 2).
 - `--max-moves N`: at most N new moves in this run.
 - `--usage-ge PCT`: only sources at PCT %USE or more.

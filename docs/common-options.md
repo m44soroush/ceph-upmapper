@@ -12,7 +12,7 @@ Options that take OSDs (`--osds`, `--from`, `--to`, `--exclude-osds`, `--include
 - the pgremapper style `bucket:node13` (the prefix is ignored).
 
 Example: `--osds 130,140-145,node13,rack2`. A name that is not a bucket or OSD stops the command with
-"unknown CRUSH bucket or OSD". Shadow buckets such as `default~hdd` are not accepted; use `--tier` for a device
+"unknown CRUSH bucket or OSD". Shadow buckets such as `default~hdd` are not accepted; use `--device-class` for a device
 class.
 
 ### Host numbers
@@ -20,9 +20,9 @@ class.
 Many commands also have a `--...-host-ids` twin (`--to-host-ids`, `--exclude-host-ids`, `--include-host-ids`,
 `--from-host-ids`, and `--host-ids` in `recovery-status`). It takes host **numbers**: the last number in the host
 name. `--to-host-ids 18-20` means the hosts whose names end in 18, 19 and 20. When two hosts share a number (for
-example `ssd-node3` and `hdd-node3`), add `--tier`, or use the full host names in the OSD list instead.
+example `ssd-node3` and `hdd-node3`), add `--device-class`, or use the full host names in the OSD list instead.
 
-## --tier (also --device-class)
+## --device-class (also --device-class)
 
 A CRUSH device class: `hdd`, `ssd`, `nvme`, or any class you made with `ceph osd crush set-device-class`. It is
 never a pool; use `--pool` for that.
@@ -31,10 +31,10 @@ You can give your device classes your own names with the `CEPH_TIERS` environmen
 
 ```bash
 export CEPH_TIERS="fast=ssd,big=hdd"
-ceph-upmapper balance --tier big        # the same as --tier hdd
+ceph-upmapper balance --device-class big  # the same as --device-class hdd
 ```
 
-What `--tier` limits depends on the command: the PGs (all their OSDs must be in the tier), the targets, or both.
+What `--device-class` limits depends on the command: the PGs (all their OSDs must be in the device class), the targets, or both.
 Each command's `-h` says which.
 
 ## --pool

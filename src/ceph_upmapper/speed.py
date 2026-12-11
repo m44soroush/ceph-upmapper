@@ -2,10 +2,10 @@ import argparse, configparser, math, os, sys, time
 from . import NAME, status, upmap
 
 HELP = f"""examples:
-  {NAME} recovery-speed                                         # the speed settings of every OSD
-  {NAME} recovery-speed slow --tier hdd                         # what profile [slow] would change (dry run)
+  {NAME} recovery-speed                              # the speed settings of every OSD
+  {NAME} recovery-speed slow --device-class hdd      # what profile [slow] would change (dry run)
   {NAME} recovery-speed set --osds 3,5 --max-backfills 3 --apply
-  {NAME} recovery-speed reset --osds node13 --apply             # remove every speed key at osd.N of these OSDs
+  {NAME} recovery-speed reset --osds node13 --apply  # remove every speed key at osd.N of these OSDs
 
 PROFILE is a section of an INI file, the first one found of: $CEPH_UPMAPPER_SPEED,
 ~/.config/{NAME}/speed.ini, /etc/{NAME}/speed.ini. Keys (all optional):
@@ -19,7 +19,7 @@ It writes only at osd.N (never at osd or a mask), so new OSDs do not get the val
 wpq OSDs get the sleep (sleep 0 = osd_recovery_sleep and its _hdd/_ssd/_hybrid keys 0: the plain 0 means "use those"),
 mclock OSDs the mclock profile (mclock ignores sleeps). Each change also sets osd_mclock_override_recovery_settings
 true (without it mclock removes osd_max_backfills). Ceph 19+ also gets the osd_recovery_sleep_degraded keys.
---tier: a CRUSH device class, or your own name for one from CEPH_TIERS="fast=ssd,big=hdd".
+--device-class (or --tier): a CRUSH device class, or your own name for one from CEPH_TIERS="fast=ssd,big=hdd".
 --apply asks first (not with --yes), sets the override where it is not true and waits 5 s, then sends the values,
 --concurrency at a time; reset removes the override last. After 10 s it reads the OSDs again and prints each one
 whose value, or real backfill limit (dump_recovery_reservations), is not the wanted one: exit 1. A value in
@@ -130,7 +130,7 @@ def parse(argv):
     ap.add_argument("action", nargs="?", default="show", metavar="show|set|reset|PROFILE",
                     help="show (default), set the values given below, reset, or the name of a profile")
     g = ap.add_mutually_exclusive_group()
-    g.add_argument("--tier", "--device-class", help="the OSDs of a CRUSH device class or a CEPH_TIERS name")
+    g.add_argument("--device-class", "--tier", dest="tier", metavar="CLASS", help="the OSDs of a CRUSH device class or a CEPH_TIERS name")
     g.add_argument("--osds", metavar="OSDS", help="OSD ids, ranges (1,2,10-19), CRUSH bucket names (node13, rack1 ...)")
     g.add_argument("--all", action="store_true", help="every OSD (the default of show)")
     ap.add_argument("--max-backfills", metavar="N", help="set: osd_max_backfills")
@@ -158,7 +158,7 @@ def parse(argv):
     if a.action == "show" and a.apply:
         ap.error("show changes nothing: --apply is for set, reset or a profile")
     if a.action != "show" and not (a.tier or a.osds or a.all):
-        ap.error(f"{a.action} needs --tier, --osds or --all")
+        ap.error(f"{a.action} needs --device-class, --osds or --all")
     return a
 
 

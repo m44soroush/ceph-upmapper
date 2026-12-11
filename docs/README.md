@@ -7,7 +7,7 @@ Start here:
 
 - [How it works](how-it-works.md): upmap basics, how a plan is made and applied, the safety checks, the undo
   file, and the Ceph facts the tool relies on.
-- [Common options](common-options.md): OSD lists, `--tier`, `--pool`, `--apply`, pacing, environment variables, shell
+- [Common options](common-options.md): OSD lists, `--device-class`, `--pool`, `--apply`, pacing, environment variables, shell
   completion.
 - [Compared with other tools](comparison.md): pgremapper, TheJJ's ceph-balancer, upmap-remapped, the mgr balancer.
 
@@ -48,6 +48,6 @@ disagree, `-h` is right (it comes from the code); please open an issue.
   the wpq sleep.
 - An EC PG whose shards must swap places is skipped: `pg-upmap-items` cannot express a swap.
 - Two groups of OSDs in one CRUSH root that share one device class (for example two rules that take different
-  buckets of the same root, both `ssd`): `balance --tier ssd` uses one mean for both (the mean is per root), and
+  buckets of the same root, both `ssd`): `balance --device-class ssd` uses one mean for both (the mean is per root), and
   the BALANCE block of `recovery-status` always groups by device class only. Give each group its own device class
   (any name works: `ceph osd crush set-device-class`), or limit the run with `--pool` and `--to`.

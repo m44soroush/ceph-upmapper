@@ -4,11 +4,11 @@ Read-only. Shows, per OSD, the PGs that move in and out, how far each copy reall
 used, and why a PG waits.
 
 ```bash
-ceph-upmapper recovery-status                              # every OSD that has a move
-ceph-upmapper recovery-status --osds 142,147 --eta         # two OSDs, with the time left
-ceph-upmapper recovery-status --osds node19 --no-pgs       # one host, only the OSD lines
-ceph-upmapper recovery-status --tier ssd --usage-le 20     # new, empty ssd OSDs
-ceph-upmapper recovery-status --pool default.rgw.buckets.data --tier hdd
+ceph-upmapper recovery-status                                   # every OSD that has a move
+ceph-upmapper recovery-status --osds 142,147 --eta              # two OSDs, with the time left
+ceph-upmapper recovery-status --osds node19 --no-pgs            # one host, only the OSD lines
+ceph-upmapper recovery-status --device-class ssd --usage-le 20  # new, empty ssd OSDs
+ceph-upmapper recovery-status --pool default.rgw.buckets.data --device-class hdd
 ```
 
 ![A drain plan, --apply, then recovery-status, and again with --eta for the time left](demo/hero.gif)
@@ -54,10 +54,10 @@ replaces which old one, so they are paired in number order.
 
 ### The BALANCE block
 
-For each tier: the lowest and highest %USE now and after the moves, the spread, and how many OSDs are at 85% or
+For each device class: the lowest and highest %USE now and after the moves, the spread, and how many OSDs are at 85% or
 more and at 90% or more. Then the fullest OSDs. It groups by device class only: two CRUSH roots with the same
 class are one line. The block is hidden with `--no-balance`, and when a pick filter
-is used (see below), because then it would show only part of the tier.
+is used (see below), because then it would show only part of the device class.
 
 ### The TOTAL lines
 
@@ -105,7 +105,7 @@ on a big cluster.
 
 Narrow filters make the list smaller, and show only OSDs that have a move:
 
-- `--tier TIER`: only OSDs of this device class (or `CEPH_TIERS` name).
+- `--device-class TIER`: only OSDs of this device class (or `CEPH_TIERS` name).
 - `--pool POOL`: only the moves of this pool.
 
 Pick filters show the OSDs they pick, also without a move (and hide the BALANCE block):

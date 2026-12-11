@@ -75,7 +75,7 @@ rc, out, err = run("--tier", "hdd", "--no-pgs")
 rc2, out2, _ = run("--tier", "disks", "--no-pgs")
 check("--tier takes the device class or its CEPH_TIERS name", rc == 0 and out.splitlines()[1:] == out2.splitlines()[1:])
 rc, out, err = run("--tier", "nvme")
-check("--tier with no such device class: error that lists them", rc == 1 and "unknown --tier nvme" in err
+check("--tier with no such device class: error that lists them", rc == 1 and "unknown --device-class nvme" in err
       and "disks, flash, hdd, hdd_archive, ssd" in err)
 rc, out, err = run()
 check("hint is speed set (it sets the mClock override), no mClock note for the mclock osd.5",

@@ -38,7 +38,7 @@ same, checks the up sets after 10 s, and tries again up to 4 passes. The undo fi
 ## Options
 
 - `snapshot FILE`.
-- `restore FILE`: `--tier`, `--pool`, `--apply`, `--yes`, `-v`, pacing.
+- `restore FILE`: `--device-class`, `--pool`, `--apply`, `--yes`, `-v`, pacing.
 
 ## Limits
 

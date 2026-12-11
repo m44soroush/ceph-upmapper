@@ -198,7 +198,7 @@ check("--tier fast with CEPH_TIERS fast=ssd", ids("--tier", "fast") == [4, 5])
 check("--device-class is --tier", ids("--device-class", "hdd") == [0, 1, 2])
 check("--all", ids("--all") == [0, 1, 2, 4, 5])
 code, o, e = run("--tier", "nvme")
-check("--tier with no such class: error lists the classes and names", code and "unknown --tier nvme" in str(code) and "fast" in str(code), (code, e))
+check("--tier with no such class: error lists the classes and names", code and "unknown --device-class nvme" in str(code) and "fast" in str(code), (code, e))
 code, o, e = run("--osds", "h9")
 check("unknown host: error", code and "unknown CRUSH bucket or OSD: h9" in str(code), (code, e))
 code, o, e = run("--osds", "3")
@@ -272,7 +272,7 @@ code, o, e = go("reset", "--osds", "5")
 check("reset dry run with nothing at osd.N: still prints the other sections", "ceph config rm osd/host:h2 osd_max_backfills" in o
       and "# 0 commands" in o and calls == [], o)
 DUMP.pop()
-for argv, want in ((["set", "--all"], "set needs --max-backfills"), (["reset"], "reset needs --tier"),
+for argv, want in ((["set", "--all"], "set needs --max-backfills"), (["reset"], "reset needs --device-class"),
                    (["--sleep", "1"], "--sleep is only for set"), (["set", "--all", "--max-active", "0"], "1 or more"),
                    (["--apply"], "show changes nothing"), (["--tier", "hdd", "--all"], "not allowed with")):
     code, o, e = run(*argv)

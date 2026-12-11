@@ -3,10 +3,10 @@
 Moves clean PGs off full OSDs, or off chosen OSDs and hosts, to the emptiest OSDs, by real %USE.
 
 ```bash
-ceph-upmapper drain --tier hdd --usage-ge 90 --goal 88             # every OSD >= 90% until it is below 88%
-ceph-upmapper drain --tier hdd --from node13 --exclude-osds 130    # a whole host, never to osd.130
-ceph-upmapper drain --tier hdd --from-host-ids 13 --to node18,node19
-ceph-upmapper drain --pool 12 --from 52:4,49:3 --apply             # 4 and 3 outgoing moves in all
+ceph-upmapper drain --device-class hdd --usage-ge 90 --goal 88           # every OSD >= 90% until it is below 88%
+ceph-upmapper drain --device-class hdd --from node13 --exclude-osds 130  # a whole host, never to osd.130
+ceph-upmapper drain --device-class hdd --from-host-ids 13 --to node18,node19
+ceph-upmapper drain --pool 12 --from 52:4,49:3 --apply                   # 4 and 3 outgoing moves in all
 ```
 
 ![A drain plan, --apply, then recovery-status](demo/hero.gif)
@@ -34,7 +34,7 @@ One of:
 1. It reads the cluster with `osd df`, and asks each source how many old PGs it still deletes
    (`numpg_removing`): their space comes back by itself, so they count as freed.
 2. It finds the clean (active+clean) PGs on the sources. Very small PGs (less than a tenth of a typical PG of the
-   tier) are left out: moving them frees nothing. With `--from OSD` (all of it), empty and tiny PGs move too
+   device class) are left out: moving them frees nothing. With `--from OSD` (all of it), empty and tiny PGs move too
    (RGW index and log PGs keep their data in omap), spread by PG count.
 3. It asks the primaries for their free backfill slots (`dump_recovery_reservations`). PGs whose primary has a
    free slot go first, so the moves start at once.
@@ -51,9 +51,9 @@ and for sources the moves still wanted (LEFT). A line explains why moves are lef
 
 ## Options
 
-- `--to`, `--to-host-ids`: only these targets (default: the emptiest of the tier).
+- `--to`, `--to-host-ids`: only these targets (default: the emptiest of the device class).
 - `--exclude-osds`, `--exclude-host-ids`: never move data to these.
-- `--tier`: only PGs and targets of this tier.
+- `--device-class`: only PGs and targets of this device class.
 - `--goal PCT`, `--max-out N`: see above.
 - `--per-target N`, `--max-in N`, `--max-use PCT`: limits for targets.
 - `--max-misplaced PCT`: stop planning when misplaced objects would go above PCT % (an estimate).

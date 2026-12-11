@@ -14,9 +14,9 @@ Commands:
 - `snapshot`, `restore`: save every PG's up set and put PGs back after a CRUSH change.
 - `remap`: move one shard of one PG; without TO it picks the target.
 - `check`: count moves into and outside `--to`.
-- Common: `--tier` (also `--device-class`) is a CRUSH device class or a `CEPH_TIERS` name; OSD lists (`--osds`,
+- Common: `--device-class` (also `--device-class`) is a CRUSH device class or a `CEPH_TIERS` name; OSD lists (`--osds`,
   `--from`, `--to`, ...) take ids, ranges and any CRUSH bucket name.
-- `balance`: even out the %USE of a tier.
+- `balance`: even out the %USE of a device class.
 - `balance-degraded`: move waiting rebuilds of missing copies off crowded OSDs; existing copies never move.
 - Bash and zsh completion, printed by `ceph-upmapper completion bash|zsh` (install: `eval "$(ceph-upmapper completion bash)"`).
 - Docs: `docs/` has one page per command (how it works, output, limits), plus how-it-works and common options.

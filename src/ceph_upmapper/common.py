@@ -1,7 +1,7 @@
 import json, os, re, sys
 
 NONE = 2147483647
-# --tier names: a CRUSH device class, or your own name for one from CEPH_TIERS ("fast=ssd,big=hdd")
+# --device-class names: a CRUSH device class, or your own name for one from CEPH_TIERS ("fast=ssd,big=hdd")
 ALIAS = dict(x.strip().split("=", 1) for x in os.environ.get("CEPH_TIERS", "").split(",") if "=" in x)
 
 

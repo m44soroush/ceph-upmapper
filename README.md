@@ -54,9 +54,9 @@ system Python (3.6 on RHEL 8), run the file with a newer one: `python3.9 ceph-up
 ## Quick start
 
 ```bash
-ceph-upmapper recovery-status                          # what moves now, and how far it is (read-only)
-ceph-upmapper drain --tier hdd --usage-ge 90           # a plan for the OSDs at 90% or more: nothing changes
-ceph-upmapper drain --tier hdd --usage-ge 90 --apply   # run the plan
+ceph-upmapper recovery-status --eta                           # what moves where, how far it is, the time left (read-only)
+ceph-upmapper drain --device-class hdd --usage-ge 90          # a plan for the OSDs at 90% or more: nothing changes
+ceph-upmapper drain --device-class hdd --usage-ge 90 --apply  # run the plan
 ```
 
 ## Commands

@@ -29,7 +29,7 @@ If the PG already has TO in its up set and not FROM, it says there is nothing to
 
 ### Options
 
-`--apply`, `--yes`, `-v`, pacing. There is no `--pool` or `--tier`: the PG decides.
+`--apply`, `--yes`, `-v`, pacing. There is no `--pool` or `--device-class`: the PG decides.
 
 ## check: count moves into and outside a set of OSDs (read-only)
 
@@ -43,5 +43,5 @@ It counts the moving chunks (one per new OSD of each moving PG): how many go int
 go elsewhere, and lists up to 50 PGs with moves outside. Use it after you add hosts, to see how much of the
 backfill is side moves, before `keep --to`.
 
-Options: `--to` or `--to-host-ids` (one is needed), `--pool`, `--tier`. It runs while the mgr balancer is on,
+Options: `--to` or `--to-host-ids` (one is needed), `--pool`, `--device-class`. It runs while the mgr balancer is on,
 with a warning.

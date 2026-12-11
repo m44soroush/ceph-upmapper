@@ -3,9 +3,9 @@
 Empties OSDs for good, so that each PG moves only once. After it, `ceph orch osd rm --zap` moves no data.
 
 ```bash
-ceph-upmapper remove node37 --tier ssd                 # dry run: read the steps first
-ceph-upmapper remove node37 --tier ssd --apply
-ceph-upmapper recovery-status --osds node37            # watch the moves
+ceph-upmapper remove node37 --device-class ssd  # dry run: read the steps first
+ceph-upmapper remove node37 --device-class ssd --apply
+ceph-upmapper recovery-status --osds node37     # watch the moves
 ceph orch osd rm 6 7 --zap                             # any time, by hand
 ```
 
@@ -61,7 +61,7 @@ hour old, when the flags are gone, when an OSD has its weight back, or with `--y
 
 - `OSDS` (argument): the OSDs to empty: ids, ranges, host or other bucket names.
 - `--to`, `--to-host-ids`: only these targets. `--exclude-osds`, `--exclude-host-ids`: never these.
-- `--tier`: only targets of this tier.
+- `--device-class`: only targets of this device class.
 - `--max-use PCT`: skip a target at PCT %USE after the moves (default 85).
 - `--step N`, `--step-sleep SEC`: OSDs per reweight (0 = all at once) and the wait between reweights.
 - `--force`: run even when PGs are degraded, some PGs find no target, or pg_num is changing.

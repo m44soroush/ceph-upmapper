@@ -3,10 +3,10 @@
 Stop moves: put PGs back on the OSDs that hold their data now.
 
 ```bash
-ceph-upmapper cancel-backfill                                      # plan: stop every move
-ceph-upmapper cancel-backfill --include-osds 194,195 --apply       # only the moves from or to osd.194/195
-ceph-upmapper cancel-backfill --tier ssd --exclude-backfilling --apply
-ceph-upmapper keep --to node18,node19                              # plan: stop the moves that do not go to these
+ceph-upmapper cancel-backfill                                 # plan: stop every move
+ceph-upmapper cancel-backfill --include-osds 194,195 --apply  # only the moves from or to osd.194/195
+ceph-upmapper cancel-backfill --device-class ssd --exclude-backfilling --apply
+ceph-upmapper keep --to node18,node19                         # plan: stop the moves that do not go to these
 ceph-upmapper keep --to-host-ids 18-19 --apply
 ```
 
@@ -61,7 +61,7 @@ passes). The undo file has the old pairs of every PG it changed.
 - `cancel-backfill`: `--include-osds`, `--include-host-ids`, `--exclude-osds`, `--exclude-host-ids`, `--source`,
   `--target`.
 - `keep`: `--to` or `--to-host-ids` (one is needed).
-- Both: `--exclude-backfilling`, `--tier` (only PGs whose OSDs are all in this tier), `--pool`, `--apply`, `--yes`,
+- Both: `--exclude-backfilling`, `--device-class` (only PGs whose OSDs are all in this device class), `--pool`, `--apply`, `--yes`,
   `-v`, pacing.
 
 ## Limits
