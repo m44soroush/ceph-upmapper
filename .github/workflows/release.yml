@@ -14,6 +14,16 @@ jobs:
       - run: for t in tests/test_*.py; do python -B "$t" || exit 1; done
       - name: tag matches __version__
         run: test "${GITHUB_REF_NAME#v}" = "$(PYTHONPATH=src python -c 'import ceph_upmapper; print(ceph_upmapper.__version__)')"
+      - name: README links point to this tag (PyPI cannot show relative links)
+        run: |
+          python - <<'EOF'
+          import os, re
+          t, repo = os.environ["GITHUB_REF_NAME"], "m44soroush/ceph-upmapper"
+          s = open("README.md").read()
+          s = re.sub(r'src="(?!https?:)', f'src="https://raw.githubusercontent.com/{repo}/{t}/', s)
+          s = re.sub(r'(\]\(|href=")(?!https?:|#)', rf'\g<1>https://github.com/{repo}/blob/{t}/', s)
+          open("README.md", "w").write(s)
+          EOF
       - run: ./build.sh && pip install build && python -m build --outdir pypi
       - uses: pypa/gh-action-pypi-publish@release/v1
         with: {packages-dir: pypi/}

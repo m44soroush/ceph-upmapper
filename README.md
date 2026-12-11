@@ -10,11 +10,11 @@
   <img src="https://img.shields.io/badge/ceph-18%20to%2021-blue" alt="Ceph 18 to 21">
   <img src="https://img.shields.io/badge/python-3.9%2B-blue" alt="Python 3.9+">
   <img src="https://img.shields.io/badge/dependencies-none-brightgreen" alt="no dependencies">
-  <a href="https://github.com/m44soroush/ceph-upmapper/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache-2.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache-2.0"></a>
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/m44soroush/ceph-upmapper/main/docs/demo/hero.gif" alt="A drain plan, then --apply, then recovery-status: each moving PG, from where to where, its progress, why it waits, and the time left" width="100%">
+  <img src="docs/demo/hero.gif" alt="A drain plan, then --apply, then recovery-status: each moving PG, from where to where, its progress, why it waits, and the time left" width="100%">
 </p>
 
 A command line tool for Ceph operators. It shows every OSD and every moving PG: how far the copy really is, which
@@ -63,15 +63,15 @@ ceph-upmapper drain --tier hdd --usage-ge 90 --apply   # run the plan
 
 | Command | What it does |
 |---|---|
-| [`recovery-status`](https://github.com/m44soroush/ceph-upmapper/blob/main/docs/recovery-status.md) | every moving PG: progress, slots, waits, %USE after, time left (read-only) |
-| [`remove`](https://github.com/m44soroush/ceph-upmapper/blob/main/docs/remove.md) | empty OSDs or hosts for good; each PG moves once; safe Ctrl-C and resume |
-| [`drain`](https://github.com/m44soroush/ceph-upmapper/blob/main/docs/drain.md) | move clean PGs off full OSDs, or off a host |
-| [`balance`](https://github.com/m44soroush/ceph-upmapper/blob/main/docs/balance.md) | even out the %USE of a device class |
-| [`balance-degraded`](https://github.com/m44soroush/ceph-upmapper/blob/main/docs/balance-degraded.md) | spread the rebuilds of missing copies |
-| [`recovery-speed`](https://github.com/m44soroush/ceph-upmapper/blob/main/docs/recovery-speed.md) | show, set or reset the recovery speed per OSD, for wpq and mclock |
-| [`cancel-backfill`, `keep`](https://github.com/m44soroush/ceph-upmapper/blob/main/docs/cancel-backfill-and-keep.md) | stop the moves you do not want now |
-| [`snapshot`, `restore`](https://github.com/m44soroush/ceph-upmapper/blob/main/docs/snapshot-and-restore.md) | undo the data moves of a CRUSH change |
-| [`remap`, `check`](https://github.com/m44soroush/ceph-upmapper/blob/main/docs/remap-and-check.md) | move one shard of one PG; count the moves into a set of OSDs |
+| [`recovery-status`](docs/recovery-status.md) | every moving PG: progress, slots, waits, %USE after, time left (read-only) |
+| [`remove`](docs/remove.md) | empty OSDs or hosts for good; each PG moves once; safe Ctrl-C and resume |
+| [`drain`](docs/drain.md) | move clean PGs off full OSDs, or off a host |
+| [`balance`](docs/balance.md) | even out the %USE of a device class |
+| [`balance-degraded`](docs/balance-degraded.md) | spread the rebuilds of missing copies |
+| [`recovery-speed`](docs/recovery-speed.md) | show, set or reset the recovery speed per OSD, for wpq and mclock |
+| [`cancel-backfill`, `keep`](docs/cancel-backfill-and-keep.md) | stop the moves you do not want now |
+| [`snapshot`, `restore`](docs/snapshot-and-restore.md) | undo the data moves of a CRUSH change |
+| [`remap`, `check`](docs/remap-and-check.md) | move one shard of one PG; count the moves into a set of OSDs |
 
 Every command has `-h` with all options and examples. OSD lists take ids, ranges (`10-19`) and CRUSH bucket
 names (host, rack, root).
@@ -81,19 +81,19 @@ names (host, rack, root).
 <details>
 <summary><b>remove</b>: take a host out for good, each PG moves once</summary>
 <br>
-<img src="https://raw.githubusercontent.com/m44soroush/ceph-upmapper/main/docs/demo/remove.gif" alt="remove: the dry run with its steps, then --apply, then recovery-status of the removed host" width="100%">
+<img src="docs/demo/remove.gif" alt="remove: the dry run with its steps, then --apply, then recovery-status of the removed host" width="100%">
 </details>
 
 <details>
 <summary><b>recovery-speed</b>: one command for wpq and mclock OSDs</summary>
 <br>
-<img src="https://raw.githubusercontent.com/m44soroush/ceph-upmapper/main/docs/demo/speed.gif" alt="recovery-speed: the speed of each OSD, a profile file, apply, and the check after" width="100%">
+<img src="docs/demo/speed.gif" alt="recovery-speed: the speed of each OSD, a profile file, apply, and the check after" width="100%">
 </details>
 
 <details>
 <summary><b>balance-degraded</b>: a disk died, spread its rebuilds</summary>
 <br>
-<img src="https://raw.githubusercontent.com/m44soroush/ceph-upmapper/main/docs/demo/degraded.gif" alt="balance-degraded: rebuilds wait for one OSD, the plan, apply, the rebuilds spread out" width="100%">
+<img src="docs/demo/degraded.gif" alt="balance-degraded: rebuilds wait for one OSD, the plan, apply, the rebuilds spread out" width="100%">
 </details>
 
 ## Safe by default
@@ -108,14 +108,14 @@ names (host, rack, root).
 
 ## Learn more
 
-- [How it works](https://github.com/m44soroush/ceph-upmapper/blob/main/docs/how-it-works.md): upmap basics, how a plan is made, and the Ceph facts it relies on.
-- [Docs for each command](https://github.com/m44soroush/ceph-upmapper/blob/main/docs/README.md), with tested versions and when not to use it.
-- [Compared with pgremapper, TheJJ's ceph-balancer and others](https://github.com/m44soroush/ceph-upmapper/blob/main/docs/comparison.md).
+- [How it works](docs/how-it-works.md): upmap basics, how a plan is made, and the Ceph facts it relies on.
+- [Docs for each command](docs/README.md), with tested versions and when not to use it.
+- [Compared with pgremapper, TheJJ's ceph-balancer and others](docs/comparison.md).
 
 ## Contributing
 
-Issues and pull requests are welcome; see [CONTRIBUTING.md](https://github.com/m44soroush/ceph-upmapper/blob/main/CONTRIBUTING.md).
+Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-Apache License 2.0, see [LICENSE](https://github.com/m44soroush/ceph-upmapper/blob/main/LICENSE). Copyright 2026 Mohammad Soroushzadeh.
+Apache License 2.0, see [LICENSE](LICENSE). Copyright 2026 Mohammad Soroushzadeh.
