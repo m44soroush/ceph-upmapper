@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ceph-upmapper"
+dynamic = ["version"]
+description = "Plan and apply Ceph pg-upmap-items moves: drain, balance, remove OSDs, cancel backfill, show recovery status"
+readme = "README.md"
+license = {text = "Apache-2.0"}
+requires-python = ">=3.9"
+authors = [{name = "Mohammad Soroushzadeh"}]
+
+[project.urls]
+Homepage = "https://github.com/m44soroush/ceph-upmapper"
+
+[project.scripts]
+ceph-upmapper = "ceph_upmapper.__main__:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "ceph_upmapper.__version__"}

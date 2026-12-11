@@ -10,3 +10,4 @@ jobs:
         with: {python-version: "${{ matrix.python }}"}
       - run: for t in tests/test_*.py; do python -B "$t" || exit 1; done
       - run: ./build.sh && ./dist/ceph-upmapper --version && ./dist/ceph-upmapper balance-degraded -h > /dev/null
+      - run: python -m venv /tmp/v && /tmp/v/bin/pip install . && /tmp/v/bin/ceph-upmapper --version
