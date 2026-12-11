@@ -129,7 +129,9 @@ Only the keys that OSD really reads:
   metadata`), so a sleep set at `osd` or at a mask cannot win. When the disk type is unknown, all three. On Ceph 19
   and newer the same for `osd_recovery_sleep_degraded*`.
 - mclock OSDs: `osd_mclock_profile` (they ignore sleeps), and `osd_mclock_override_recovery_settings true` when
-  backfills or max active are set (first, then a 5 s wait).
+  backfills or max active are set (first, then a 5 s wait). An mclock OSD sets its own recovery sleeps to 0 as
+  runtime values (`OSD::maybe_override_sleep_options_for_qos`); speed does not count those as its own and never
+  removes them, or the sleep from the config would come back.
 
 For example, `fast` (sleep 0) on a wpq hdd OSD writes 4 keys: backfills, max active, `osd_recovery_sleep 0`,
 `osd_recovery_sleep_hdd 0`. With a sleep above 0 it writes 3.

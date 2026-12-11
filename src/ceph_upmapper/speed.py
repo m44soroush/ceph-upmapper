@@ -227,8 +227,13 @@ def run(a):
     status.status(f"reading the settings of {len(ids) - len(down)} OSDs ...")
     raw = dict(status.parallel(read, [o for o in ids if o not in down]))
     cfg = {o: {x.get("name"): x.get("value") for x in v} for o, v in raw.items()}
-    runtime = {o: {x.get("name"): x.get("value") for x in v if x.get("source") == "override" and x.get("name") in KEYS}
-               for o, v in raw.items()}       # set with ceph tell (or injectargs): gone at the next restart
+    sched = {o: "mclock" if (x.get("osd_op_queue") or "mclock_scheduler") == "mclock_scheduler" else x["osd_op_queue"]
+             for o, x in cfg.items()}
+    # set with ceph tell (or injectargs): gone at the next restart. mclock OSDs set their recovery sleeps to 0 at this
+    # level themselves (OSD::maybe_override_sleep_options_for_qos): those are not ours, and an unset would bring a sleep back
+    runtime = {o: {x.get("name"): x.get("value") for x in v if x.get("source") == "override" and x.get("name") in KEYS
+                   and not (sched[o] == "mclock" and x.get("name", "").startswith("osd_recovery_sleep"))}
+               for o, v in raw.items()}
     status.status()
     parent = {ch: n["id"] for n in tree["nodes"] for ch in n.get("children", [])}
 
@@ -247,8 +252,6 @@ def run(a):
         return ",".join(["runtime"] * bool(runtime.get(o)) + list(dict.fromkeys(
             who({**e, "section": "osd.N"} if e["section"] == f"osd.{o}" else e) for e in found(o)))) or "-"
 
-    sched = {o: "mclock" if (x.get("osd_op_queue") or "mclock_scheduler") == "mclock_scheduler" else x["osd_op_queue"]
-             for o, x in cfg.items()}
     groups = {}
     for o, x in cfg.items():
         eff = status.effective(x, rot[o]) if o in rot else ("?", "?")

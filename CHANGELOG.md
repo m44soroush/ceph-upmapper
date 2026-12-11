@@ -32,6 +32,8 @@ Fixes and changes from the old private scripts:
   mclock OSDs (`fast` on a wpq hdd OSD: 4 keys, was 7).
 - `recovery-speed`: a sleep of 0 also writes `osd_recovery_sleep 0` at `osd.N`; before, a sleep set at `osd` still
   won (found while recording the demo).
+- `recovery-speed`: the recovery sleeps that mclock OSDs set to 0 themselves are not taken as runtime values; a
+  profile or `reset` removed them before, so the sleep from the config came back on those OSDs.
 - `recovery-speed` show: ACTIVE and SLEEP are two columns; OVERRIDE is `-` on wpq OSDs.
 - Never pick a target outside the CRUSH rule's `take` bucket (the mon would drop the PG's whole upmap entry).
 - Stop when the mgr balancer is on in upmap mode; `remove` and `balance` stop while a pool's pg_num changes,

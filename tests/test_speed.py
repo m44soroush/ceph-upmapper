@@ -166,7 +166,9 @@ def cfg(o):
             "osd_recovery_sleep_hdd": "0.200000", "osd_recovery_sleep_ssd": "0.000000", "osd_recovery_sleep_hybrid": "0.025000"}
     if o == 1:
         base["osd_recovery_sleep_degraded"] = "0.000000"
-    return [{"name": k, "value": v, "source": "file" if k == "osd_recovery_max_active" else "default"} for k, v in base.items()]
+    src = lambda k: "file" if k == "osd_recovery_max_active" else \
+        "override" if o > 3 and k.startswith("osd_recovery_sleep") else "default"    # mclock sets its sleeps to 0 itself
+    return [{"name": k, "value": "0.000000" if src(k) == "override" else v, "source": src(k)} for k, v in base.items()]
 asked, applied, limit = [], {}, {}       # applied: {osd: {key: value}} by the fake run_all; limit: a forced max_allowed
 def fake(*a, timeout=120):
     a = " ".join(a)
@@ -323,6 +325,11 @@ code, o, e = run("reset", "--osds", "0", "-v")
 check("reset: ceph tell config unset of the runtime values; the config database values are listed, not removed",
       "ceph tell osd.0 config unset osd_max_backfills" in o and "reset --persist removes those at osd.N" in o
       and "ceph config rm osd.0 osd_max_backfills" in o, o)
+code, o, e = run("reset", "--osds", "5", "-v")
+check("mclock's own sleep overrides are not runtime values: reset unsets nothing, SET AT has no runtime",
+      "mclock osd.5 (1): no change" in o and "config unset" not in o and "runtime" not in o, o)
+code, o, e = run("slow", "--osds", "5")
+check("a profile on mclock does not remove mclock's own sleeps", "rm" not in o.split("mclock osd.5 (1):")[1].split("\n")[0], o)
 code, o, e = run("set", "--osds", "0", "--max-backfills", "2")
 check("set to the runtime value it already has: no change", "wpq osd.0 (1): no change" in o, o)
 fail.add("osd.0")
