@@ -290,10 +290,10 @@ code, o, e = go("set", "--osds", "0", "--max-backfills", "2", "-v", persist=Fals
 check("dry run: ceph tell osd.N config set, not ceph config", "ceph tell osd.0 config set osd_max_backfills 2" in o
       and "ceph config set" not in o and calls == [], o)
 code, o, e = go("set", "--osds", "0,4", "--max-backfills", "2", "--apply", "--yes", persist=False)
-check("--apply: the override of the mclock OSD first, all with ceph tell; verify ok",
+check("--apply: the override of the mclock OSD first, all with ceph tell; no wait, no verify (ceph tell is done when it returns)",
       code == 0 and calls == [("override", [f"osd.4 config set {OV} true"]),
                               ("values", ["osd.0 config set osd_max_backfills 2", "osd.4 config set osd_max_backfills 2"])]
-      and "# verify: ok" in o, (calls, o))
+      and "verify" not in o, (calls, o))
 code, o, e = run("--osds", "0")
 check("show: SET AT says runtime when a speed value came from ceph tell", o.splitlines()[1].split()[-1] == "runtime,osd/class:hdd,osd.N", o)
 code, o, e = run("reset", "--osds", "0", "-v")
@@ -302,6 +302,10 @@ check("reset: ceph tell config unset of the runtime values; the config database 
       and "ceph config rm osd.0 osd_max_backfills" in o, o)
 code, o, e = run("set", "--osds", "0", "--max-backfills", "2")
 check("set to the runtime value it already has: no change", "wpq osd.0 (1): no change" in o, o)
+fail.add("osd.0")
+code, o, e = go("set", "--osds", "0", "--max-backfills", "2", "--apply", "--yes", persist=False)
+check("runtime --apply with a failed ceph tell: exit 1", code == 1, (code, o))
+fail.discard("osd.0")
 applied.clear()
 for argv, want in ((["set", "--all"], "set needs --max-backfills"), (["reset"], "reset needs --device-class"),
                    (["--sleep", "1"], "--sleep is only for set"), (["set", "--all", "--max-active", "0"], "1 or more"),

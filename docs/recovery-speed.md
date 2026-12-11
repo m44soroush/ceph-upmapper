@@ -108,9 +108,13 @@ It writes **only per OSD** (a runtime value, or `osd.N`), never at `osd` or a ma
 values, and you can see per OSD what was set. `reset` removes the override last. `reset` prints, but does not
 remove, speed keys in the config database that it did not write.
 
-## The check after --apply
+## The check after --apply (--persist only)
 
-10 s after the change it reads each OSD again (`config show`) and also asks for its real backfill limit
+A runtime value needs no check: `ceph tell` answers only after the OSD has the value, so `--apply` ends right away.
+`show` may print the old value for about 5 s more: `ceph config show` is answered by the mgr, from what each OSD
+sends it every `mgr_stats_period` (5 s).
+`ceph config set` reaches the OSD a moment later, and a runtime value or `ceph.conf` can win over it. So with
+`--persist`, 10 s after the change it reads each OSD again (`config show`) and also asks for its real backfill limit
 (`dump_recovery_reservations`, which shows `max_allowed`). Each OSD whose value is not the wanted one is printed,
 with where the value comes from; a value from `ceph.conf` shows as "source: file". Then it exits with code 1.
 

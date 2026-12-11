@@ -25,10 +25,11 @@ plain 0 means "use that key"), mclock OSDs the mclock profile (mclock ignores sl
 osd_mclock_override_recovery_settings true with backfills or max active (without it mclock removes them).
 Ceph 19+ also gets the osd_recovery_sleep_degraded keys.
 --device-class (or --tier): a CRUSH device class, or your own name for one from CEPH_TIERS="fast=ssd,big=hdd".
---apply asks first (not with --yes), sets the override where it is not true and waits 5 s, then sends the values,
---concurrency at a time; reset removes the override last. After 10 s it reads the OSDs again and prints each one
-whose value, or real backfill limit (dump_recovery_reservations), is not the wanted one: exit 1. A value in
-ceph.conf wins over ceph config set: verify shows it as "source: file". reset prints, but does not remove, speed
+--apply asks first (not with --yes), sets the override where it is not true, then sends the values, --concurrency
+at a time; reset removes the override last. ceph tell answers after the OSD has the value, so that is all. With
+--persist it waits 5 s after the override, and after 10 s it reads the OSDs again and prints each one whose value,
+or real backfill limit (dump_recovery_reservations), is not the wanted one: exit 1 (ceph.conf or a runtime value
+can win over ceph config set; verify shows its source). reset prints, but does not remove, speed
 keys in the config database that it did not write. Cost: each ceph call takes about 0.1 s (a python process), so 1000 OSDs with
 4 keys are about 7000 calls, about 1 min at 16 at a time on a host with enough free CPUs.
 """
@@ -305,8 +306,12 @@ def run(a):
         p = [j for j in p if j[0] not in failed]     # an OSD whose earlier phase failed gets nothing more
         if p:
             failed |= {o for o, _ in upmap.run_all(p, label, a.verbose)}
-            if i == 0:
+            if i == 0 and a.persist:     # ceph config reaches the OSD a moment later; ceph tell is done when it returns
                 time.sleep(5)
+    if not a.persist:            # ceph tell answers after the OSD has the value: nothing to wait for or check
+        print(c("2", "# the OSDs use the new values now; show (ceph config show) sees them within about 5 s: the mgr "
+                     "gets them every mgr_stats_period"))
+        sys.exit(1 if failed else 0)
 
     def check(o):        # (o, [problems]): a value not as wanted, or a real backfill limit not as config says
         cf, res = status.ceph("config", "show-with-defaults", f"osd.{o}", timeout=30), \
