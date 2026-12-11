@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 - unreleased
+## 0.1.0 - 2026-12-11
 
 First public version. One file, Python 3.9+ standard library only. Also on PyPI: `pip install ceph-upmapper`.
 
