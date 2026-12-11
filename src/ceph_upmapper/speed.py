@@ -16,7 +16,7 @@ PROFILE is a section of an INI file, the first one found of: $CEPH_UPMAPPER_SPEE
   mclock_profile = high_client_ops
 A profile is an exact state: it sets its keys and removes the other speed keys at osd.N. set only adds.
 It writes only at osd.N (never at osd or a mask), so new OSDs do not get the values. Down OSDs are skipped.
-wpq OSDs get the sleep (sleep 0 = osd_recovery_sleep_hdd/ssd/hybrid 0: osd_recovery_sleep 0 means "use those"),
+wpq OSDs get the sleep (sleep 0 = osd_recovery_sleep and its _hdd/_ssd/_hybrid keys 0: the plain 0 means "use those"),
 mclock OSDs the mclock profile (mclock ignores sleeps). Each change also sets osd_mclock_override_recovery_settings
 true (without it mclock removes osd_max_backfills). Ceph 19+ also gets the osd_recovery_sleep_degraded keys.
 --tier: a CRUSH device class, or your own name for one from CEPH_TIERS="fast=ssd,big=hdd".
@@ -103,10 +103,9 @@ def changes(mode, sched, now, degraded, given):
         for n in ["osd_recovery_sleep"] + ["osd_recovery_sleep_degraded"] * degraded:
             if float(given["sleep"]) > 0:
                 want[n] = given["sleep"]
-            else:            # 0 means "use _hdd/_ssd/_hybrid" (hdd default 0.1): zero those
-                want.update({f"{n}_{t}": "0" for t in ("hdd", "ssd", "hybrid")})
-                if mode == "set" and not same(now.get(n, "0"), "0"):
-                    want[n] = "0"            # set never removes: zero an old sleep that would win over the typed zeros
+            else:            # 0 means "use _hdd/_ssd/_hybrid" (hdd default 0.1): zero those, and write the plain 0
+                want.update({n: "0", **{f"{n}_{t}": "0" for t in ("hdd", "ssd", "hybrid")}})  # at osd.N, so a plain sleep
+                                                                                              # at osd or a mask cannot win
     if "mclock_profile" in given and sched == "mclock":
         want["osd_mclock_profile"] = given["mclock_profile"]
     to_set = {k: v for k, v in want.items() if not same(now.get(k), v)}

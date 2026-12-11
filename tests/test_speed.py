@@ -27,10 +27,10 @@ check("wpq slow (18): override, backfills, active, sleep 0.4; no profile, no deg
 s, r = ch("profile", "wpq", {}, True, SLOW)
 check("wpq slow (19+): also osd_recovery_sleep_degraded 0.4", s.get("osd_recovery_sleep_degraded") == "0.4" and len(s) == 5, s)
 s, r = ch("profile", "wpq", {}, False, FAST)
-check("wpq fast (18): typed zeros, no plain osd_recovery_sleep",
-      {k: v for k, v in s.items() if "sleep" in k} == {f"osd_recovery_sleep_{t}": "0" for t in ("hdd", "ssd", "hybrid")}, s)
+check("wpq fast (18): typed zeros and a plain osd_recovery_sleep 0 (a sleep at osd would win otherwise)",
+      {k: v for k, v in s.items() if "sleep" in k} == {f"osd_recovery_sleep{t}": "0" for t in ("", "_hdd", "_ssd", "_hybrid")}, s)
 s, r = ch("profile", "wpq", {}, True, FAST)
-check("wpq fast (19+): typed zeros for the degraded keys too", sum("sleep" in k for k in s) == 6
+check("wpq fast (19+): zeros for the degraded keys too", sum("sleep" in k for k in s) == 8
       and all(f"osd_recovery_sleep_degraded_{t}" in s for t in ("hdd", "ssd", "hybrid")), s)
 for deg in (False, True):
     s, r = ch("profile", "mclock", {}, deg, SLOW)
@@ -71,12 +71,12 @@ check("slow after fast: typed zeros removed, sleeps 0.4 set",
       sorted(r) == sorted(k for k in sp.KEYS if k.endswith(("_hdd", "_ssd", "_hybrid")))
       and s.get("osd_recovery_sleep") == "0.4" and s.get("osd_recovery_sleep_degraded") == "0.4", (s, r))
 s, r = ch("profile", "wpq", now, False, FAST)
-check("fast after slow: osd_recovery_sleep removed", r == ["osd_recovery_sleep"] and s["osd_recovery_max_active"] == "3", (s, r))
+check("fast after slow: osd_recovery_sleep set to 0", r == [] and s.get("osd_recovery_sleep") == "0" and s["osd_recovery_max_active"] == "3", (s, r))
 s, r = ch("set", "wpq", now, False, {"sleep": "0"})
 check("set --sleep 0 after slow: osd_recovery_sleep set to 0 (set does not remove), typed zeros",
       r == [] and s.get("osd_recovery_sleep") == "0" and s.get("osd_recovery_sleep_hdd") == "0", (s, r))
 s, r = ch("set", "wpq", {}, False, {"sleep": "0"})
-check("set --sleep 0 with no plain sleep at osd.N: no osd_recovery_sleep 0", "osd_recovery_sleep" not in s, s)
+check("set --sleep 0 with no plain sleep at osd.N: osd_recovery_sleep 0 all the same", s.get("osd_recovery_sleep") == "0", s)
 
 # 4. values
 check("values: 0.40 -> 0.4, 1.0 -> 1, 007 -> 7", (sp.value("sleep", "0.40"), sp.value("sleep", "1.0"), sp.value("max_active", "007")) == ("0.4", "1", "7"))

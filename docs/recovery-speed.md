@@ -72,8 +72,9 @@ no other speed key there. `set` only adds or changes.
 
 - Always `osd_mclock_override_recovery_settings true` (first, then a 5 s wait).
 - `osd_max_backfills` and `osd_recovery_max_active` when given.
-- wpq OSDs: the sleep. A sleep above 0 goes to `osd_recovery_sleep`; a sleep of 0 goes to the typed keys `_hdd`,
-  `_ssd`, `_hybrid`. On Ceph 19 and newer the same for `osd_recovery_sleep_degraded*`.
+- wpq OSDs: the sleep. A sleep above 0 goes to `osd_recovery_sleep`. A sleep of 0 goes to the typed keys `_hdd`,
+  `_ssd`, `_hybrid`, and also `osd_recovery_sleep 0` at `osd.N`, so a sleep set at `osd` or at a mask cannot win.
+  On Ceph 19 and newer the same for `osd_recovery_sleep_degraded*`.
 - mclock OSDs: `osd_mclock_profile` (they ignore sleeps).
 
 It writes **only at `osd.N`**, never at `osd` or a mask. So new OSDs do not get the values, and you can see per

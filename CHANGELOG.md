@@ -22,6 +22,8 @@ Commands:
 - Docs: `docs/` has one page per command (how it works, output, limits), plus how-it-works and common options.
 
 Fixes and changes from the old private scripts:
+- `recovery-speed`: a sleep of 0 also writes `osd_recovery_sleep 0` at `osd.N`; before, a sleep set at `osd` still
+  won (found while recording the demo).
 - Never pick a target outside the CRUSH rule's `take` bucket (the mon would drop the PG's whole upmap entry).
 - Stop when the mgr balancer is on in upmap mode; `remove` and `balance` stop while a pool's pg_num changes,
   the other commands warn.
