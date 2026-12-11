@@ -57,6 +57,7 @@ Run it where `ceph -s` works: a host with the admin key, `cephadm shell`, or the
 ceph-upmapper recovery-status --eta                           # what moves where, how far it is, the time left (read-only)
 ceph-upmapper drain --device-class hdd --usage-ge 90          # a plan for the OSDs at 90% or more: nothing changes
 ceph-upmapper drain --device-class hdd --usage-ge 90 --apply  # run the plan
+ceph-upmapper recovery-speed slow --device-class hdd --apply  # slow down recovery on hdd OSDs (asks first)
 ```
 
 ## Commands
@@ -118,11 +119,25 @@ names (host, rack, root).
   while the mgr balancer is on in upmap mode.
 - **Gentle.** Commands go out in small batches, and it waits until no PG is peering. Ctrl-C stops cleanly.
 
+## Compared with other tools
+
+| | ceph-upmapper | [pgremapper](https://github.com/digitalocean/pgremapper) | [TheJJ ceph-balancer](https://github.com/TheJJ/ceph-balancer) | [mgr balancer](https://docs.ceph.com/en/latest/rados/operations/balancer/) |
+|---|---|---|---|---|
+| Remove a host, each PG moves once | yes | partly, by hand | no | no |
+| Drain full OSDs by real %USE | yes | by PG count | yes | no |
+| How far each backfill is, why a PG waits | yes | no | partly | no |
+| Recovery speed for wpq and mclock | yes | no | no | no |
+| Long-term balance | simple | no | yes, its main job | yes |
+| Throttle by backfill reservations | no | yes | no | no |
+| CRUSH rules with many steps (rack, then host) | no, refused | not checked | yes | yes |
+
+For long-term balance, use the mgr balancer or TheJJ's ceph-balancer. ceph-upmapper is for planned work: turn the
+mgr balancer off, do the job, turn it on again. [The full comparison](docs/comparison.md).
+
 ## Learn more
 
 - [How it works](docs/how-it-works.md): upmap basics, how a plan is made, and the Ceph facts it relies on.
 - [Docs for each command](docs/README.md), with tested versions and when not to use it.
-- [Compared with pgremapper, TheJJ's ceph-balancer and others](docs/comparison.md).
 
 ## Contributing
 
