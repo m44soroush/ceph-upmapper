@@ -8,6 +8,8 @@ ceph-upmapper balance-degraded                                     # dry run: ev
 ceph-upmapper balance-degraded --osds node11 --max-in 2 --apply    # only the rebuilds that go to node11
 ```
 
+![balance-degraded: rebuilds wait for one OSD, the plan, --apply, the rebuilds spread out](demo/degraded.gif)
+
 ## The problem it solves
 
 When a disk dies, each degraded PG makes its missing copy again on one new OSD that CRUSH picks. Usually these

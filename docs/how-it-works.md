@@ -122,5 +122,11 @@ Each fact has the Ceph version where it was checked in a lab, or "source" when i
 - `osd_recovery_sleep 0` means "use `osd_recovery_sleep_hdd`" (0.1 by default), so a sleep of 0 needs the typed
   keys `_hdd`, `_ssd`, `_hybrid` set to 0. (source, 18.2.7)
 - A value in `ceph.conf` beats `ceph config set`. (18.2.7)
-- Ceph 18.2.0-18.2.4 and 19.2.0-19.2.6 can write `inf` or `nan` in JSON. The tool reads them as null. (source)
+- Ceph 19 and newer have `osd_recovery_sleep_degraded*`; 18 does not. (18.2.7, 20.2.4)
+- A change of `osd_op_queue` needs an OSD restart; `ceph config show` shows the running scheduler until then.
+  (18.2.7)
+- `ceph balancer status` has the same JSON keys on 18.2.7 and 20.2.4; `osd dump` shows a changing `pg_num` as
+  `pg_num != pg_num_target`. (18.2.7, 20.2.4)
+- Ceph 18.2.0-18.2.4 and 19.2.0-19.2.6 can write `inf` or `nan` in JSON (`osd dump`, `osd pool ls detail`). The
+  tool reads them as null. (source; fixed in 18.2.5, 19.2.7 and 20.2.0)
 - The JSON keys the tool reads are the same on 18.2.7, 19.2.7, 20.2.5 and 21.2.0. (all four)

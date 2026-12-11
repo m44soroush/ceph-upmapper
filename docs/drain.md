@@ -9,6 +9,8 @@ ceph-upmapper drain --tier hdd --from-host-ids 13 --to node18,node19
 ceph-upmapper drain --pool 12 --from 52:4,49:3 --apply             # 4 and 3 outgoing moves in all
 ```
 
+![A drain plan, --apply, then recovery-status](demo/hero.gif)
+
 ## When to use it
 
 - Some OSDs are close to full (85, 90%) while others have room. The mgr balancer evens out PG counts, not bytes,

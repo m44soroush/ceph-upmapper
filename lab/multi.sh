@@ -11,6 +11,7 @@ IMAGE="${IMAGE:-quay.io/ceph/ceph:$TAG}"
 RECOVERY_SLEEP="${RECOVERY_SLEEP:-1}" # none = no recovery values in ceph.conf (the file wins over ceph config set)
 OP_QUEUE="${OP_QUEUE:-wpq}"   # osd op queue of all OSDs
 MCLOCK_OSDS="${MCLOCK_OSDS-}" # "3 4 5": these OSDs use mclock_scheduler
+MEMSTORE_BYTES="${MEMSTORE_BYTES:-536870912}" # size of each OSD; smaller = higher %USE with less RAM
 REPO_DIR="${REPO_DIR:-$(cd "$(dirname "$0")/.." && pwd)}" # mounted read-only at /repo
 NAME=multi-ceph
 
@@ -41,7 +42,7 @@ mon allow pool delete = true
 auth allow insecure global id reclaim = false
 [osd]
 osd objectstore = memstore
-memstore device bytes = 536870912
+memstore device bytes = $MEMSTORE_BYTES
 osd crush initial weight = 1
 osd memory target = 939524096
 osd op queue = $OP_QUEUE
@@ -99,8 +100,8 @@ EOF
 cmd_up() {
   local t0=$SECONDS
   d rm -f "$NAME" >/dev/null 2>&1 || true
-  d run -d --name "$NAME" --tmpfs /var/lib/ceph:size=2g --tmpfs /var/log/ceph:size=512m \
-    -v "$REPO_DIR:/repo:ro" -e "RECOVERY_SLEEP=$RECOVERY_SLEEP" -e "OP_QUEUE=$OP_QUEUE" -e "MCLOCK_OSDS=$MCLOCK_OSDS" \
+  d run -d --name "$NAME" --hostname ceph-admin --tmpfs /var/lib/ceph:size=2g --tmpfs /var/log/ceph:size=512m \
+    -v "$REPO_DIR:/repo:ro" -e "RECOVERY_SLEEP=$RECOVERY_SLEEP" -e "OP_QUEUE=$OP_QUEUE" -e "MCLOCK_OSDS=$MCLOCK_OSDS" -e "MEMSTORE_BYTES=$MEMSTORE_BYTES" \
     -e "INNER=$(inner | base64 | tr -d '\n')" \
     --entrypoint bash "$IMAGE" -c 'echo "$INNER" | base64 -d | bash' >/dev/null
   until d exec "$NAME" bash -c 'ceph --connect-timeout 5 osd stat 2>/dev/null | grep -q "6 osds: 6 up.*6 in"'; do sleep 2; done
@@ -125,5 +126,5 @@ case "${1:-}" in
   stop-osd) cmd_osd stop "${2:-}" ;;
   start-osd) cmd_osd start "${2:-}" ;;
   down) d rm -f "$NAME" >/dev/null 2>&1 || true; echo "removed $NAME and its data" ;;
-  *) echo "usage: multi.sh up | ceph <args...> | sh <command...> | stop-osd N | start-osd N | down  (env: TAG, IMAGE, RECOVERY_SLEEP, OP_QUEUE, MCLOCK_OSDS, MULTI_VM, REPO_DIR)" >&2; exit 1 ;;
+  *) echo "usage: multi.sh up | ceph <args...> | sh <command...> | stop-osd N | start-osd N | down  (env: TAG, IMAGE, RECOVERY_SLEEP, OP_QUEUE, MCLOCK_OSDS, MEMSTORE_BYTES, MULTI_VM, REPO_DIR)" >&2; exit 1 ;;
 esac

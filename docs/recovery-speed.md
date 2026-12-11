@@ -11,6 +11,8 @@ ceph-upmapper recovery-speed set --osds 3,5 --max-backfills 3 --apply
 ceph-upmapper recovery-speed reset --osds node13 --apply       # remove every speed key at osd.N of these OSDs
 ```
 
+![recovery-speed: show, a profile file, --apply with its check, show again](demo/speed.gif)
+
 ## Why it exists
 
 - **wpq and mclock need different keys.** On wpq, `osd_recovery_sleep*` slows recovery down. On mclock, every

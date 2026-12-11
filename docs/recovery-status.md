@@ -11,6 +11,8 @@ ceph-upmapper recovery-status --tier ssd --usage-le 20     # new, empty ssd OSDs
 ceph-upmapper recovery-status --pool default.rgw.buckets.data --tier hdd
 ```
 
+![A drain plan, --apply, then recovery-status twice, 20 seconds apart](demo/hero.gif)
+
 ## When to use it
 
 - During any backfill: after you add or remove OSDs, after a CRUSH change, after a disk failure, after a

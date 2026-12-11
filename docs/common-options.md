@@ -70,6 +70,14 @@ change touches ssd OSDs `--batch 10 --concurrency 1 --sleep 10`. On a busy clust
 | `CEPH_UPMAPPER_SPEED` | the path of the `recovery-speed` profile file |
 | `COLUMNS` | the width `recovery-status` uses for its lines |
 
+## Shell completion
+
+The repo has completion files for bash and zsh (they are not in the single file or the pip package). Both need
+`ceph-upmapper` in `PATH`.
+
+- bash: source `completions/ceph-upmapper.bash`, or copy it to bash-completion's completions folder.
+- zsh: put `completions/_ceph-upmapper` in a folder of `$fpath`, then run `compinit`.
+
 ## Exit codes
 
 - 0: done (or a dry run).
