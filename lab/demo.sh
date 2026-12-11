@@ -24,47 +24,48 @@ setup() { # 6 hosts, class hdd, a 32 PG pool with 44 MB in 16K objects (more tha
 # --- inside the recording ---
 type_() { local i; for ((i = 0; i < ${#1}; i++)); do printf '%s' "${1:i:1}"; sleep 0.02; done; }
 say() { printf '\033[90m'; type_ "# $1"; printf '\033[0m\n'; sleep 0.6; }
-run() { printf '\033[1;32m$\033[0m '; type_ "$1"; sleep 0.4; echo; eval "$1"; sleep "${2:-3}"; }
+run() { printf '\033[1;32m$\033[0m '; type_ "$1"; sleep 0.4; echo; eval "$1"; pause "${2:-6}"; }
+pause() { local i; for ((i = 0; i < $1; i++)); do sleep 1; printf '\033[0m'; done; }  # output each second: agg cuts only idle time
 cls() { printf '\033[2J\033[H'; }
 
 play_hero() {
   say "Some hdd OSDs are fuller than others. First a plan: nothing changes without --apply."
-  run "ceph-upmapper drain --tier hdd --usage-ge $GE --goal $GOAL" 4
+  run "ceph-upmapper drain --tier hdd --usage-ge $GE --goal $GOAL" 10
   say "Run it. It reads the cluster again, applies, checks, and writes an undo file."
   run "ceph-upmapper drain --tier hdd --usage-ge $GE --goal $GOAL --apply --yes"
   cls
   say "Watch every move: how far each PG really is, the backfill slots, and why a PG waits."
-  run "ceph-upmapper recovery-status" 5
+  run "ceph-upmapper recovery-status" 12
   cls
   say "Again, with the time left (LEFT): --eta measures the speed for 20 seconds."
-  run "ceph-upmapper recovery-status --eta 20" 8
+  run "ceph-upmapper recovery-status --eta 20" 15
 }
 
 play_remove() {
   say "Remove a host for good. Each PG moves once, and no PG moves between the other OSDs."
-  run "ceph-upmapper remove oak" 5
+  run "ceph-upmapper remove oak" 10
   run "ceph-upmapper remove oak --apply --yes"
   cls
-  run "ceph-upmapper recovery-status --osds oak --no-balance" 8
+  run "ceph-upmapper recovery-status --osds oak --no-balance" 14
 }
 
 play_speed() {
   say "The recovery speed of each OSD, for wpq and mclock OSDs."
-  run "ceph-upmapper recovery-speed" 4
+  run "ceph-upmapper recovery-speed" 8
   say "Your own speed profiles, in an INI file."
-  run "cat /etc/ceph-upmapper/speed.ini" 3
-  run "ceph-upmapper recovery-speed fast --tier hdd --apply --yes" 3
-  run "ceph-upmapper recovery-speed" 6
+  run "cat /etc/ceph-upmapper/speed.ini" 6
+  run "ceph-upmapper recovery-speed fast --tier hdd --apply --yes" 7
+  run "ceph-upmapper recovery-speed" 12
 }
 
 play_degraded() {
   say "A disk died, and most rebuilds of its missing copies wait for one OSD."
-  run "ceph-upmapper recovery-status --no-pgs --no-balance" 5
+  run "ceph-upmapper recovery-status --no-pgs --no-balance" 9
   say "Spread them: keep a few per OSD, move the others to OSDs on other hosts."
-  run "ceph-upmapper balance-degraded" 5
+  run "ceph-upmapper balance-degraded" 10
   run "ceph-upmapper balance-degraded --apply --yes"
   cls
-  run "ceph-upmapper recovery-status --no-pgs --no-balance" 8
+  run "ceph-upmapper recovery-status --no-pgs --no-balance" 14
 }
 
 case "${1:-}" in
@@ -108,7 +109,7 @@ EOF
     esac
     mkdir -p docs/demo
     asciinema rec --headless --window-size "$size" -i 2 -q --overwrite -c "$0 play $1" "docs/demo/$1.cast"
-    agg --theme github-dark --font-size 14 --idle-time-limit 2 --last-frame-duration 6 "docs/demo/$1.cast" "docs/demo/$1.gif" >/dev/null 2>&1
+    agg --theme github-dark --font-size 14 --idle-time-limit 2 --last-frame-duration 3 "docs/demo/$1.cast" "docs/demo/$1.gif" >/dev/null 2>&1
     ;;
   *) echo "usage: lab/demo.sh hero | remove | speed | degraded" >&2; exit 1 ;;
 esac

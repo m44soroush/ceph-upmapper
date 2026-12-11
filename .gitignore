@@ -5,3 +5,5 @@ research/
 # build output
 dist/
 __pycache__/
+build/
+*.egg-info/
