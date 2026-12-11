@@ -9,7 +9,7 @@ ceph-upmapper drain --device-class hdd --from-host-ids 13 --to node18,node19
 ceph-upmapper drain --pool 12 --from 52:4,49:3 --apply                   # 4 and 3 outgoing moves in all
 ```
 
-![A drain plan, --apply, then recovery-status](demo/hero.gif)
+![drain: the plan, then --apply: it asks, applies, checks, and writes an undo file](demo/drain.gif)
 
 ## When to use it
 

@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/demo/hero.gif" alt="A drain plan, then --apply, then recovery-status: each moving PG, from where to where, its progress, why it waits, and the time left" width="100%">
+  <img src="docs/demo/hero.gif" alt="recovery-status: each moving PG, from which OSD to which, how far it really is, why it waits, and with --eta the time left" width="100%">
 </p>
 
 A command line tool for Ceph operators. It shows every OSD and every moving PG: how far the copy really is, which
@@ -77,6 +77,12 @@ Every command has `-h` with all options and examples. OSD lists take ids, ranges
 names (host, rack, root).
 
 ## More demos
+
+<details>
+<summary><b>drain</b>: move data off the fullest OSDs, plan first</summary>
+<br>
+<img src="docs/demo/drain.gif" alt="drain: the plan, then --apply: it asks, applies, checks, and writes an undo file" width="100%">
+</details>
 
 <details>
 <summary><b>remove</b>: take a host out for good, each PG moves once</summary>

@@ -11,7 +11,7 @@ ceph-upmapper recovery-status --device-class ssd --usage-le 20  # new, empty ssd
 ceph-upmapper recovery-status --pool default.rgw.buckets.data --device-class hdd
 ```
 
-![A drain plan, --apply, then recovery-status, and again with --eta for the time left](demo/hero.gif)
+![recovery-status: each moving PG, from where to where, how far it is and why it waits; then --eta for the time left](demo/hero.gif)
 
 ## When to use it
 
