@@ -82,7 +82,7 @@ play_degraded() {
   say "Spread them: keep a few on each OSD, move the others to OSDs on other hosts."
   run "ceph-upmapper balance-degraded --apply" 8
   cls
-  say "The rebuilds are spread out now."
+  say "Now osd.1 gets fewer moves (+IN) and ends less full (AFTER): the others take the rest."
   run "ceph-upmapper recovery-status --no-pgs" 2
 }
 
