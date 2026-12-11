@@ -12,8 +12,8 @@ clean() { until lab ceph pg stat | grep -qE '^[0-9]+ pgs: [0-9]+ active\+clean;'
 
 setup() { # 6 hosts, class hdd, a 32 PG pool with 44 MB in 16K objects (more than the PG log: backfill), slow backfill
   lab up >/dev/null
-  local i=0 h
-  for h in alder birch cedar elm maple oak; do q osd crush rename-bucket h$i $h; q osd crush set-device-class hdd osd.$i; i=$((i + 1)); done
+  local i
+  for i in 0 1 2 3 4 5; do q osd crush rename-bucket h$i osd-node$((i + 1)); q osd crush set-device-class hdd osd.$i; done
   q config set osd osd_recovery_sleep 2
   q osd pool create rbd 32 32 replicated
   q osd pool application enable rbd rbd
@@ -22,17 +22,17 @@ setup() { # 6 hosts, class hdd, a 32 PG pool with 44 MB in 16K objects (more tha
 }
 
 # --- inside the recording ---
-type_() { local i; for ((i = 0; i < ${#1}; i++)); do printf '%s' "${1:i:1}"; sleep 0.02; done; }
-say() { printf '\033[90m'; type_ "# $1"; printf '\033[0m\n'; sleep 0.6; }
-run() { printf '\033[1;32m$\033[0m '; type_ "$1"; sleep 0.4; echo; eval "$1"; pause "${2:-6}"; }
+type_() { local i; for ((i = 0; i < ${#1}; i++)); do printf '%s' "${1:i:1}"; sleep "0.$(printf %02d $(($2 + RANDOM % ($3 - $2 + 1))))"; done; }  # TEXT MIN MAX: 1/100 s per key
+say() { printf '\033[90m'; type_ "# $1" 2 4; printf '\033[0m\n'; sleep 0.8; }
+run() { printf '\033[1;32m$\033[0m '; sleep 0.5; type_ "$1" 7 13; sleep 0.8; echo; eval "$1"; pause "${2:-6}"; }
 pause() { local i; for ((i = 0; i < $1; i++)); do sleep 1; printf '\033[0m'; done; }  # output each second: agg cuts only idle time
 cls() { printf '\033[2J\033[H'; }
 
 play_hero() {
   say "Some hdd OSDs are fuller than others. First a plan: nothing changes without --apply."
-  run "ceph-upmapper drain --tier hdd --usage-ge $GE --goal $GOAL" 10
+  run "ceph-upmapper drain --device-class hdd --usage-ge $GE --goal $GOAL" 10
   say "Run it. It reads the cluster again, applies, checks, and writes an undo file."
-  run "ceph-upmapper drain --tier hdd --usage-ge $GE --goal $GOAL --apply --yes"
+  run "ceph-upmapper drain --device-class hdd --usage-ge $GE --goal $GOAL --apply --yes"
   cls
   say "Watch every move: how far each PG really is, the backfill slots, and why a PG waits."
   run "ceph-upmapper recovery-status" 12
@@ -43,10 +43,10 @@ play_hero() {
 
 play_remove() {
   say "Remove a host for good. Each PG moves once, and no PG moves between the other OSDs."
-  run "ceph-upmapper remove oak" 10
-  run "ceph-upmapper remove oak --apply --yes"
+  run "ceph-upmapper remove osd-node6" 10
+  run "ceph-upmapper remove osd-node6 --apply --yes"
   cls
-  run "ceph-upmapper recovery-status --osds oak --no-balance" 14
+  run "ceph-upmapper recovery-status --osds osd-node6 --no-balance" 14
 }
 
 play_speed() {
@@ -54,7 +54,7 @@ play_speed() {
   run "ceph-upmapper recovery-speed" 8
   say "Your own speed profiles, in an INI file."
   run "cat /etc/ceph-upmapper/speed.ini" 6
-  run "ceph-upmapper recovery-speed fast --tier hdd --apply --yes" 7
+  run "ceph-upmapper recovery-speed fast --device-class hdd --apply --yes" 7
   run "ceph-upmapper recovery-speed" 12
 }
 
