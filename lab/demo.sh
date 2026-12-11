@@ -49,7 +49,8 @@ play_drain() {
 }
 
 play_remove() {
-  say "Remove the host osd-node6 for good. Each PG moves once, and no PG moves between the other OSDs."
+  say "Remove the host osd-node6 for good. Plain Ceph moves its data twice and also shuffles PGs between the other OSDs."
+  say "Here each of its PGs moves once, straight to its final OSD, and no other PG moves. Then 'ceph orch osd rm' has nothing left to move."
   run "ceph-upmapper remove osd-node6 --apply" 8
   cls
   say "Watch the PGs move off osd-node6."
@@ -122,7 +123,7 @@ case "${1:-}" in
     esac
     mkdir -p docs/demo
     asciinema rec --headless --window-size "$size" -i 2 -q --overwrite -c "$0 play $1" "docs/demo/$1.cast"
-    agg --theme github-dark --font-size 14 --idle-time-limit 2 --last-frame-duration 15 "docs/demo/$1.cast" "docs/demo/$1.gif" >/dev/null 2>&1
+    agg --theme dracula --font-size 14 --idle-time-limit 2 --last-frame-duration 15 "docs/demo/$1.cast" "docs/demo/$1.gif" >/dev/null 2>&1
     ;;
   *) echo "usage: lab/demo.sh hero | drain | remove | speed | speed-mclock | degraded" >&2; exit 1 ;;
 esac

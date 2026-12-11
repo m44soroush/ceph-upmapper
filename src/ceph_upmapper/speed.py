@@ -16,9 +16,10 @@ PROFILE is a section of an INI file, the first one found of: $CEPH_UPMAPPER_SPEE
   mclock_profile = high_client_ops
 A profile is an exact state: it sets its keys and removes the other speed keys at osd.N. set only adds.
 It writes only at osd.N (never at osd or a mask), so new OSDs do not get the values. Down OSDs are skipped.
-wpq OSDs get the sleep (sleep 0 = osd_recovery_sleep and its _hdd/_ssd/_hybrid keys 0: the plain 0 means "use those"),
-mclock OSDs the mclock profile (mclock ignores sleeps). Each change also sets osd_mclock_override_recovery_settings
-true (without it mclock removes osd_max_backfills). Ceph 19+ also gets the osd_recovery_sleep_degraded keys.
+wpq OSDs get the sleep (sleep 0 = osd_recovery_sleep 0 and the _hdd, _ssd or _hybrid key of the OSD's disk 0: the
+plain 0 means "use that key"), mclock OSDs the mclock profile (mclock ignores sleeps). mclock OSDs also get
+osd_mclock_override_recovery_settings true with backfills or max active (without it mclock removes them).
+Ceph 19+ also gets the osd_recovery_sleep_degraded keys.
 --device-class (or --tier): a CRUSH device class, or your own name for one from CEPH_TIERS="fast=ssd,big=hdd".
 --apply asks first (not with --yes), sets the override where it is not true and waits 5 s, then sends the values,
 --concurrency at a time; reset removes the override last. After 10 s it reads the OSDs again and prints each one
@@ -89,23 +90,31 @@ def same(a, b):          # a value from config dump (the mon writes 0.4 as 0.400
         return False
 
 
-def changes(mode, sched, now, degraded, given):
+def disk(rot):           # the sleep key type Ceph reads for an OSD (OSD::get_osd_recovery_sleep); "" = unknown
+    r, j = rot
+    return "" if r == "null" else "ssd" if r == "0" and j == "0" else "hybrid" if r == "1" and j == "0" else "hdd"
+
+
+def changes(mode, sched, now, degraded, given, kind=""):
     """(to_set {key: value}, to_rm [keys]) at osd.N of one OSD. mode = set, profile or reset; now = our KEYS set at
-    osd.N; degraded = the OSD knows osd_recovery_sleep_degraded (19+); given = {max_backfills, ...} as strings."""
+    osd.N; degraded = the OSD knows osd_recovery_sleep_degraded (19+); given = {max_backfills, ...} as strings;
+    kind = hdd, ssd or hybrid (see disk), "" = all three."""
     if mode == "reset":
         return {}, [k for k in KEYS if k in now]
-    want = {"osd_mclock_override_recovery_settings": "true"}
+    want = {}
     if "max_backfills" in given:
         want["osd_max_backfills"] = given["max_backfills"]
     if "max_active" in given:
         want["osd_recovery_max_active"] = given["max_active"]
+    if sched == "mclock" and want:   # mclock drops these two without the override
+        want = {"osd_mclock_override_recovery_settings": "true", **want}
     if "sleep" in given and sched != "mclock":
         for n in ["osd_recovery_sleep"] + ["osd_recovery_sleep_degraded"] * degraded:
             if float(given["sleep"]) > 0:
                 want[n] = given["sleep"]
             else:            # 0 means "use _hdd/_ssd/_hybrid" (hdd default 0.1): zero those, and write the plain 0
-                want.update({n: "0", **{f"{n}_{t}": "0" for t in ("hdd", "ssd", "hybrid")}})  # at osd.N, so a plain sleep
-                                                                                              # at osd or a mask cannot win
+                types = [kind] if kind else ["hdd", "ssd", "hybrid"]   # the plain 0 at osd.N: a sleep at osd cannot win
+                want.update({n: "0", **{f"{n}_{t}": "0" for t in types}})
     if "mclock_profile" in given and sched == "mclock":
         want["osd_mclock_profile"] = given["mclock_profile"]
     to_set = {k: v for k, v in want.items() if not same(now.get(k), v)}
@@ -237,7 +246,7 @@ def run(a):
     for o, x in sorted(cfg.items()):
         now = {e["name"]: e.get("value") for e in dump if e.get("section") == f"osd.{o}" and not e.get("mask")
                and e.get("name") in KEYS}
-        to_set, to_rm = changes(mode, sched[o], now, "osd_recovery_sleep_degraded" in x, given)
+        to_set, to_rm = changes(mode, sched[o], now, "osd_recovery_sleep_degraded" in x, given, disk(rot.get(o, ("null", "null"))))
         plan.setdefault((sched[o], tuple(to_set.items()), tuple(to_rm)), []).append(o)
         jobs += [(f"osd.{o}", ["ceph", "config", "set", f"osd.{o}", k, v]) for k, v in to_set.items()]
         jobs += [(f"osd.{o}", ["ceph", "config", "rm", f"osd.{o}", k]) for k in to_rm]
@@ -299,6 +308,6 @@ def run(a):
     for o, b in bad:
         print(c("31", f"# osd.{o}: {'; '.join(b)}"))
     print(c("31", f"# verify: {len(bad)} of {upmap.plural(len(want), 'OSD')} not as wanted") if bad else
-          f"# verify: ok, {span(want)} have the wanted values")
+          c("32", f"# verify: ok, {span(want)} have the wanted values"))
     if bad or failed:
         sys.exit(1)

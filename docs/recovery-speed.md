@@ -25,7 +25,7 @@ On a cluster with wpq and mclock OSDs, one profile sets the right keys for each:
   drops a `ceph config set` value of `osd_max_backfills` and logs "did not take effect". So the override must be
   set first.
 - **`osd_recovery_sleep 0` does not mean "no sleep".** It means "use `osd_recovery_sleep_hdd`" (0.1 s by default),
-  `_ssd` or `_hybrid`. A real 0 needs the three typed keys set to 0.
+  `_ssd` or `_hybrid`, by the disk type of the OSD. A real 0 needs that typed key set to 0 too.
 - **`config dump` is not what the OSD uses.** A value in `ceph.conf` wins over `ceph config set`, and a mask or a
   value at `osd` can hide the one at `osd.N`. The only truth is what the OSD itself reports.
 
@@ -76,12 +76,18 @@ no other speed key there. `set` only adds or changes.
 
 ## What it writes, per OSD
 
-- Always `osd_mclock_override_recovery_settings true` (first, then a 5 s wait).
+Only the keys that OSD really reads:
+
 - `osd_max_backfills` and `osd_recovery_max_active` when given.
-- wpq OSDs: the sleep. A sleep above 0 goes to `osd_recovery_sleep`. A sleep of 0 goes to the typed keys `_hdd`,
-  `_ssd`, `_hybrid`, and also `osd_recovery_sleep 0` at `osd.N`, so a sleep set at `osd` or at a mask cannot win.
-  On Ceph 19 and newer the same for `osd_recovery_sleep_degraded*`.
-- mclock OSDs: `osd_mclock_profile` (they ignore sleeps).
+- wpq OSDs: the sleep. A sleep above 0 goes to `osd_recovery_sleep`. A sleep of 0 goes to `osd_recovery_sleep 0`
+  and the typed key of the OSD's disk (`_hdd`, `_ssd` or `_hybrid`, picked the way Ceph does from `ceph osd
+  metadata`), so a sleep set at `osd` or at a mask cannot win. When the disk type is unknown, all three. On Ceph 19
+  and newer the same for `osd_recovery_sleep_degraded*`.
+- mclock OSDs: `osd_mclock_profile` (they ignore sleeps), and `osd_mclock_override_recovery_settings true` when
+  backfills or max active are set (first, then a 5 s wait).
+
+For example, `fast` (sleep 0) on a wpq hdd OSD writes 4 keys: backfills, max active, `osd_recovery_sleep 0`,
+`osd_recovery_sleep_hdd 0`. With a sleep above 0 it writes 3.
 
 It writes **only at `osd.N`**, never at `osd` or a mask. So new OSDs do not get the values, and you can see per
 OSD what was set. `reset` removes the override last. `reset` prints, but does not remove, speed keys set at `osd`,

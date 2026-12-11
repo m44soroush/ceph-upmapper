@@ -22,26 +22,34 @@ ch = sp.changes
 
 # 1. the table of PLAN section 3: set / PROFILE / reset on wpq and mclock, with and without the degraded options
 s, r = ch("profile", "wpq", {}, False, SLOW)
-check("wpq slow (18): override, backfills, active, sleep 0.4; no profile, no degraded",
-      s == {OV: "true", "osd_max_backfills": "1", "osd_recovery_max_active": "1", "osd_recovery_sleep": "0.4"} and r == [], s)
+check("wpq slow (18): backfills, active, sleep 0.4; no override, no profile, no degraded",
+      s == {"osd_max_backfills": "1", "osd_recovery_max_active": "1", "osd_recovery_sleep": "0.4"} and r == [], s)
 s, r = ch("profile", "wpq", {}, True, SLOW)
-check("wpq slow (19+): also osd_recovery_sleep_degraded 0.4", s.get("osd_recovery_sleep_degraded") == "0.4" and len(s) == 5, s)
+check("wpq slow (19+): also osd_recovery_sleep_degraded 0.4", s.get("osd_recovery_sleep_degraded") == "0.4" and len(s) == 4, s)
 s, r = ch("profile", "wpq", {}, False, FAST)
-check("wpq fast (18): typed zeros and a plain osd_recovery_sleep 0 (a sleep at osd would win otherwise)",
+check("wpq fast (18), disk type unknown: all typed zeros and a plain osd_recovery_sleep 0 (a sleep at osd would win otherwise)",
       {k: v for k, v in s.items() if "sleep" in k} == {f"osd_recovery_sleep{t}": "0" for t in ("", "_hdd", "_ssd", "_hybrid")}, s)
 s, r = ch("profile", "wpq", {}, True, FAST)
-check("wpq fast (19+): zeros for the degraded keys too", sum("sleep" in k for k in s) == 8
+check("wpq fast (19+), disk type unknown: zeros for the degraded keys too", sum("sleep" in k for k in s) == 8
       and all(f"osd_recovery_sleep_degraded_{t}" in s for t in ("hdd", "ssd", "hybrid")), s)
+for kind in ("hdd", "ssd", "hybrid"):
+    s, r = ch("profile", "wpq", {}, True, FAST, kind)
+    check(f"wpq fast (19+) on {kind}: only the {kind} sleep keys, no override",
+          s == {"osd_max_backfills": "1", "osd_recovery_max_active": "3", "osd_recovery_sleep": "0", f"osd_recovery_sleep_{kind}": "0",
+                "osd_recovery_sleep_degraded": "0", f"osd_recovery_sleep_degraded_{kind}": "0"}, s)
+check("disk type: hdd, ssd, hybrid, unknown", [sp.disk(x) for x in (("1", "1"), ("0", "0"), ("1", "0"), ("null", "null"))] == ["hdd", "ssd", "hybrid", ""])
 for deg in (False, True):
     s, r = ch("profile", "mclock", {}, deg, SLOW)
     check(f"mclock slow (degraded {deg}): override, backfills, active, profile; no sleep",
           s == {OV: "true", "osd_max_backfills": "1", "osd_recovery_max_active": "1", "osd_mclock_profile": "high_client_ops"}, s)
 s, r = ch("set", "wpq", {}, True, {"sleep": "0.4"})
-check("set --sleep 0.4 on wpq 19+: override + both sleeps", s == {OV: "true", "osd_recovery_sleep": "0.4", "osd_recovery_sleep_degraded": "0.4"}, s)
+check("set --sleep 0.4 on wpq 19+: both sleeps, no override", s == {"osd_recovery_sleep": "0.4", "osd_recovery_sleep_degraded": "0.4"}, s)
 s, r = ch("set", "mclock", {}, False, {"sleep": "0.4"})
-check("set --sleep on mclock: only the override", s == {OV: "true"} and r == [], s)
+check("set --sleep on mclock: nothing (mclock ignores sleeps)", s == {} and r == [], s)
 s, r = ch("set", "wpq", {}, False, {"mclock_profile": "high_recovery_ops"})
-check("set --mclock-profile on wpq: only the override", s == {OV: "true"}, s)
+check("set --mclock-profile on wpq: nothing", s == {}, s)
+s, r = ch("set", "mclock", {}, False, {"mclock_profile": "high_recovery_ops"})
+check("set only the profile on mclock: no override (it is only for backfills and max active)", s == {"osd_mclock_profile": "high_recovery_ops"}, s)
 s, r = ch("set", "mclock", {}, False, {"mclock_profile": "high_recovery_ops", "max_backfills": "3"})
 check("set on mclock: profile and backfills", s == {OV: "true", "osd_mclock_profile": "high_recovery_ops", "osd_max_backfills": "3"}, s)
 now_all = {k: "1" for k in sp.KEYS}
@@ -52,20 +60,21 @@ for sch in ("wpq", "mclock"):
 s, r = ch("reset", "wpq", {"osd_max_backfills": "3"}, False, {})
 check("reset removes only what is set at osd.N", r == ["osd_max_backfills"], r)
 s, r = ch("set", "wpq", {"osd_recovery_sleep_hdd": "0", "osd_max_backfills": "3"}, False, {"max_active": "2"})
-check("set never removes", r == [] and s == {OV: "true", "osd_recovery_max_active": "2"}, (s, r))
+check("set never removes", r == [] and s == {"osd_recovery_max_active": "2"}, (s, r))
 s, r = ch("profile", "wpq", {"osd_mclock_profile": "custom", "osd_max_backfills": "3"}, False, {"max_backfills": "2"})
 check("profile on wpq removes a left-over mclock profile (zombie)", r == ["osd_mclock_profile"] and s["osd_max_backfills"] == "2", (s, r))
 s, r = ch("profile", "mclock", {"osd_recovery_sleep": "0.400000"}, False, SLOW)
 check("profile on mclock removes a left-over sleep", r == ["osd_recovery_sleep"], r)
 
 # 2. a profile equal to now sends nothing; the mon's 0.400000 equals our 0.4
-now = {OV: "true", "osd_max_backfills": "1", "osd_recovery_max_active": "1", "osd_recovery_sleep": "0.400000"}
+now = {"osd_max_backfills": "1", "osd_recovery_max_active": "1", "osd_recovery_sleep": "0.400000"}
 check("wpq slow again: no change", ch("profile", "wpq", now, False, SLOW) == ({}, []))
+check("profile on wpq removes a left-over override", ch("profile", "wpq", {**now, OV: "true"}, False, SLOW) == ({}, [OV]))
 s, r = ch("profile", "wpq", {}, True, FAST)
 check("wpq fast again: no change", ch("profile", "wpq", s, True, FAST) == ({}, []))
 
 # 3. sleep 0.4 after sleep 0: the typed zeros go; sleep 0 after 0.4 removes the plain sleep (profile) or zeroes it (set)
-after_fast = {**s, OV: "true"}
+after_fast = s
 s, r = ch("profile", "wpq", after_fast, True, SLOW)
 check("slow after fast: typed zeros removed, sleeps 0.4 set",
       sorted(r) == sorted(k for k in sp.KEYS if k.endswith(("_hdd", "_ssd", "_hybrid")))
@@ -205,17 +214,17 @@ code, o, e = run("--osds", "3")
 check("only a down OSD: listed as skipped, nothing asked, no empty table", code == 0 and asked == [] and o.startswith("# skipped, down: osd.3"), o + e)
 
 code, o, e = run("set", "--all", "--sleep", "0.4", "--max-backfills", "2", "-v")
-check("set dry run: wpq groups set the sleeps (degraded on osd.1), mclock skips them",
-      code == 0 and "wpq osd.1 (1): set osd_mclock_override_recovery_settings true, osd_max_backfills 2, osd_recovery_sleep 0.4, osd_recovery_sleep_degraded 0.4" in o
-      and "wpq osd.0,2 (2): set osd_mclock_override_recovery_settings true, osd_max_backfills 2, osd_recovery_sleep 0.4" in o
+check("set dry run: wpq groups set the sleeps (degraded on osd.1) with no override, mclock skips them",
+      code == 0 and "wpq osd.1 (1): set osd_max_backfills 2, osd_recovery_sleep 0.4, osd_recovery_sleep_degraded 0.4" in o
+      and "wpq osd.0,2 (2): set osd_max_backfills 2, osd_recovery_sleep 0.4" in o
       and "mclock osd.4-5 (2): set osd_mclock_override_recovery_settings true, osd_max_backfills 2" in o
-      and "sleep is not written to mclock OSDs" in o and "# 14 commands" in o
+      and "sleep is not written to mclock OSDs" in o and "# 11 commands" in o
       and "ceph config set osd.1 osd_recovery_sleep_degraded 0.4" in o and "dry run" in o, o + e)
 code, o, e = run("reset", "--osds", "0-1")
 check("reset dry run: rm at osd.0, no change at osd.1, 1 command", code == 0 and "wpq osd.0 (1): rm osd_max_backfills" in o
       and "wpq osd.1 (1): no change" in o and "# 1 command\n" in o, o + e)
 code, o, e = run("slow", "--osds", "0", env={"CEPH_UPMAPPER_SPEED": ini("p.ini", "[slow]\nmax_backfills = 3\nmax_active = 1\n")})
-check("profile dry run: backfills 3 already at osd.0, only override and active", "wpq osd.0 (1): set osd_mclock_override_recovery_settings true, osd_recovery_max_active 1\n" in o, o + e)
+check("profile dry run: backfills 3 already at osd.0, only active", "wpq osd.0 (1): set osd_recovery_max_active 1\n" in o, o + e)
 
 # 7. apply: phases, asking, verify, the reset report of other sections
 calls, fail = [], set()
@@ -235,15 +244,15 @@ def go(*argv, answer=None, lim=None):
     return run(*argv)
 
 code, o, e = go("set", "--osds", "0,4", "--max-backfills", "2", "--apply", "--yes")
-check("set --apply: the override of every OSD first, then the values; verify ok, exit 0",
-      code == 0 and calls == [("override", [f"set osd.{n} {OV} true" for n in (0, 4)]),
+check("set --apply: the override of the mclock OSD first, then the values; verify ok, exit 0",
+      code == 0 and calls == [("override", [f"set osd.4 {OV} true"]),
                               ("values", [f"set osd.{n} osd_max_backfills 2" for n in (0, 4)])]
       and "# verify: ok, osd.0,4 (2) have the wanted values" in o, (calls, o, e))
 check("--concurrency sets upmap.WORKERS", sp.upmap.WORKERS == 16)
 code, o, e = go("set", "--osds", "0", "--max-backfills", "2", "--apply", answer="n")
 check("--apply without --yes asks; no: nothing runs", code == "aborted" and calls == [], (code, calls))
 code, o, e = go("set", "--osds", "0", "--max-backfills", "2", "--apply", "--concurrency", "3", answer="y")
-check("--apply without --yes asks; y: it runs", code == 0 and len(calls) == 2 and sp.upmap.WORKERS == 3, (code, calls))
+check("--apply without --yes asks; y: it runs", code == 0 and len(calls) == 1 and sp.upmap.WORKERS == 3, (code, calls))
 code, o, e = go("reset", "--osds", "1", "--apply")
 check("nothing to change: no question, nothing runs", code == 0 and calls == [] and "# 0 commands" in o, (code, o))
 fail.add("osd.4")
@@ -258,7 +267,7 @@ check("verify: config says 2 but max_allowed is 1: printed, exit 1", code == 1
 sp.upmap.run_all = lambda jobs, label, show=False: calls.append(label) or []     # the commands do nothing
 code, o, e = go("set", "--osds", "0", "--max-active", "2", "--apply", "--yes")
 check("verify: a value that did not stick is printed with its source (ceph.conf wins over the mon), exit 1", code == 1
-      and "osd_recovery_max_active is 0 (source: file), wanted 2" in o and f"{OV} is false (source: default), wanted true" in o, o)
+      and "osd_recovery_max_active is 0 (source: file), wanted 2" in o, o)
 sp.upmap.run_all = fake_run_all
 
 DUMP.append({"section": "osd.0", "name": OV, "value": "true", "mask": ""})

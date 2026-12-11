@@ -22,6 +22,8 @@ Commands:
 - Docs: `docs/` has one page per command (how it works, output, limits), plus how-it-works and common options.
 
 Fixes and changes from the old private scripts:
+- `recovery-speed` writes only the keys each OSD reads: the sleep key of its disk type, and the mclock override only on
+  mclock OSDs (`fast` on a wpq hdd OSD: 4 keys, was 7).
 - `recovery-speed`: a sleep of 0 also writes `osd_recovery_sleep 0` at `osd.N`; before, a sleep set at `osd` still
   won (found while recording the demo).
 - Never pick a target outside the CRUSH rule's `take` bucket (the mon would drop the PG's whole upmap entry).

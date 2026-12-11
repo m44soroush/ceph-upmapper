@@ -442,7 +442,7 @@ def run_all(jobs, label, show=False):
         ex.shutdown(cancel_futures=True)         # Ctrl-C: do not start the rest
     failed = [(pg, err) for pg, ok, err in results if not ok]
     progress()
-    print(f"# {label}: {len(results) - len(failed)} ok, {len(failed)} failed", flush=True)
+    print(c("31" if failed else "32", f"# {label}: {len(results) - len(failed)} ok, {len(failed)} failed"), flush=True)
     for pg, err in failed:
         print(c("31", f"#   FAILED {pg}: {err}"))
     return failed
@@ -510,7 +510,7 @@ def dur(s):
     return f"{s // 3600} h {s % 3600 // 60} min" if s >= 3600 else f"{-(-s // 60)} min" if s >= 60 else f"{s} s"
 
 def ask(question):
-    return input(f"{question} [y/N] ").strip().lower() == "y" or sys.exit("aborted")
+    return input(c("1;33", f"{question} [y/N]") + " ").strip().lower() == "y" or sys.exit("aborted")
 
 def change_table(st, todo):
     """One line per OSD the change touches: %USE now, when the moves of now finish (PLANNED), when the moves
@@ -603,8 +603,8 @@ def do_plan(args):
         print("# waiting 10 s for the new OSD map, then checking the up sets", flush=True)
         time.sleep(10)                           # let the mons publish the new map
     other, total = len(todo) - len(jobs), len(approved)
-    print(f"# {total - len(jobs)} of {plural(total, 'PG')} have the planned up set"
-          + (": wrong " + " ".join(sorted(j[0] for j in jobs)) if jobs else "") + (f", {len(skipped)} skipped" if skipped else "")
+    print(c("33" if jobs or skipped else "32", f"# {total - len(jobs)} of {plural(total, 'PG')} have the planned up set"
+          + (": wrong " + " ".join(sorted(j[0] for j in jobs)) if jobs else "") + (f", {len(skipped)} skipped" if skipped else ""))
           + (f"; {plural(other, 'other PG')} need a change now: run again to see them" if other else ""))
 
 def do_check(args):
@@ -1230,9 +1230,9 @@ def run_remove(args, srcs, groups, step_sleep, moves, snap, old_items, weights, 
     if keep:
         sys.exit(1)                              # the message above says what to do
     done = sum("already finished" in x for x in skipped)
-    print(f"# {len(touched) - len(todo)} of {plural(len(touched), 'pinned PG')} have the planned up set"
+    print(c("33" if todo or len(skipped) > done else "32", f"# {len(touched) - len(todo)} of {plural(len(touched), 'pinned PG')} have the planned up set"
           + (f", {done} had already moved (left there)" if done else "")
-          + (f", {len(skipped) - done} could not be pinned (they move where CRUSH puts them)" if len(skipped) > done else ""))
+          + (f", {len(skipped) - done} could not be pinned (they move where CRUSH puts them)" if len(skipped) > done else "")))
     if zero and not keep:
         print(f"# now you run these by hand (the script does not remove any OSD):\n"
               f"#   watch the moves:  {NAME} recovery-status --osds {','.join(map(str, zero))}\n"
@@ -1442,7 +1442,7 @@ def finish(args, moves, warn, srcs, tgts, notes={}, st=None, plan_only=False):
     st = State()
     up = {p["pgid"]: p["up"] for p in st.pgs}
     bad = [m["pg"] for m in ok if not same_up(st, m["pg"], up.get(m["pg"]), m["want"])]
-    print(f"# {len(ok) - len(bad)} of {plural(len(ok), 'PG')} have the planned up set" + (": wrong " + " ".join(bad) if bad else ""))
+    print(c("33" if bad else "32", f"# {len(ok) - len(bad)} of {plural(len(ok), 'PG')} have the planned up set" + (": wrong " + " ".join(bad) if bad else "")))
 
 TIE = 0.05    # balance: moves within 5% of the best gain count as equal; then fewer pairs, free slot
 
