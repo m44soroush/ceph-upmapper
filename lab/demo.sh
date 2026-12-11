@@ -123,7 +123,7 @@ case "${1:-}" in
     esac
     mkdir -p docs/demo
     asciinema rec --headless --window-size "$size" -i 2 -q --overwrite -c "$0 play $1" "docs/demo/$1.cast"
-    agg --theme dracula --font-size 14 --idle-time-limit 2 --last-frame-duration 15 "docs/demo/$1.cast" "docs/demo/$1.gif" >/dev/null 2>&1
+    agg --theme github-dark --font-size 14 --idle-time-limit 2 --last-frame-duration 15 "docs/demo/$1.cast" "docs/demo/$1.gif" >/dev/null 2>&1
     ;;
   lab)   # for lab/try.sh: the hero lab, no recording: the 3 fullest OSDs drain, slowly
     setup
