@@ -143,6 +143,11 @@ mgr balancer off, do the job, turn it on again. [The full comparison](docs/compa
 
 Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Thanks
+
+Built with the help of Claude Opus 5.5 by Anthropic: code, tests, docs and lab runs. Every Ceph fact was checked in
+the Ceph source and tested on a lab cluster before it went in.
+
 ## License
 
 Apache License 2.0, see [LICENSE](LICENSE). Copyright 2026 Mohammad Soroushzadeh.
