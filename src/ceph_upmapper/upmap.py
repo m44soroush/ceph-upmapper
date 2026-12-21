@@ -125,7 +125,7 @@ Only PGs whose up set differs from the snapshot change. Moves that already finis
 for k in NOTES:
     NOTES[k] += COMMON if k not in ("check", "snapshot") else ""
 
-import argparse, glob, json, math, os, re, select, signal, subprocess, sys, tempfile, threading, time
+import argparse, functools, glob, json, math, os, re, select, signal, subprocess, sys, tempfile, threading, time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from itertools import zip_longest
@@ -1486,6 +1486,14 @@ def balance_plan(st, tier_osds, *, targets=None, band=2, max_moves=None, usage_g
     slot = lambda s: out_now[s] + new_out[s] < max_out
     room = lambda t: new_in[t] < per_target and in_now[t] + new_in[t] < max_in
     dev = lambda o: view(o) - mean[o]
+    # The plan works on one read of the cluster, so these answers never change while it plans: work each out once.
+    size_of, ok = {p["pgid"]: chunk(p) for p in clean}, functools.cache(st.target_ok)
+    dm_memo = {}
+    def dm(p, s, t):                             # equal OSDs put thousands of moves in the tie band, every move
+        k = (p["pgid"], s, t)
+        if k not in dm_memo:
+            dm_memo[k] = drain_move(st, p, s, t)
+        return dm_memo[k]
     shown = 0.0
     while max_moves is None or len(moves) < max_moves:
         if osds and time.monotonic() - shown > 0.5:   # a long plan (no --max-moves) shows where it is
@@ -1498,16 +1506,19 @@ def balance_plan(st, tier_osds, *, targets=None, band=2, max_moves=None, usage_g
         under = [o for o in tgts if view(o) < lo[o] and o not in stuck and room(o) and not new_out[o]]
         if over:                                 # the fullest first, to any target
             x = max(over, key=dev)
-            cand = ((p, x, t) for p in mine[x] for t in tgts)
+            # a target above the band or at --max-use only gets fuller, so the checks below would refuse it anyway
+            tg = [t for t in tgts if not new_out[t] and tpct(t) <= hi[t] and tpct(t) < max_use]
+            cand = ((p, x, t) for p in mine[x] for t in tg)
         elif under:                              # then the emptiest, from any OSD above the mean
             x = min(under, key=dev)
-            cand = ((p, s, x) for p in clean for s in p["up"] if pct(s) > mean[s] and may_send(s))
+            src = {s for s in osds if pct(s) > mean[s] and may_send(s)}   # once per OSD, not once per shard
+            cand = ((p, s, x) for p in clean for s in p["up"] if s in src)
         else:
             break
         scored, blocked, cut = [], [], False
         for p, s, t in cand:
-            b = chunk(p)
-            if p["pgid"] in done or t in p["up"] or new_out[t] or not st.target_ok(s, t) \
+            b = size_of[p["pgid"]]
+            if p["pgid"] in done or t in p["up"] or new_out[t] or not ok(s, t) \
                     or pct(s, -b) < lo[s] or tpct(t, b) > hi[t] or tpct(t, b) >= max_use:
                 continue
             if objs(p) > budget:
@@ -1520,19 +1531,22 @@ def balance_plan(st, tier_osds, *, targets=None, band=2, max_moves=None, usage_g
         for gain, p, s, t, b in sorted(scored, key=lambda m: -m[0]):
             if best and gain < best[0][0] * (1 - TIE):
                 break
-            m = drain_move(st, p, s, t)
+            m = dm(p, s, t)
             if m:
                 best.append((gain, p, s, t, b, *m))
         if not best and cut:                     # --max-misplaced: no PG fits any more
             capped = True
             break
         if not best:
-            if any(drain_move(st, p, s, t) for _, p, s, t, _ in blocked):   # only the move limits stop it
+            if any(dm(p, s, t) for _, p, s, t, _ in blocked):   # only the move limits stop it
                 why = "targets full (--per-target/--max-in)" if over else f"sources at --max-out {max_out}"
                 stuck.update({o: why for o in over or under if st.root[o] == st.root[x]})
             else:
                 stuck[x] = "no valid clean PG/target left"
             continue
+        if not asked:                            # first move: ask every primary at once, in parallel
+            asked = {q["acting_primary"] for q in clean} | {m[1]["acting_primary"] for m in best}
+            slots.update(pri_slots(asked))
         ask = {m[1]["acting_primary"] for m in best} - asked
         if ask:
             slots.update(pri_slots(ask)); asked |= ask
