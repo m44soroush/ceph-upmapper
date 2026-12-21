@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `balance`: a live progress line while it plans (moves so far, OSDs over and under the band, max and min %USE),
+  so a long plan without `--max-moves` does not look stuck.
+
 ## 0.1.0 - 2026-12-11
 
 First public version. One file, Python 3.9+ standard library only. Also on PyPI: `pip install ceph-upmapper`.

@@ -1486,7 +1486,14 @@ def balance_plan(st, tier_osds, *, targets=None, band=2, max_moves=None, usage_g
     slot = lambda s: out_now[s] + new_out[s] < max_out
     room = lambda t: new_in[t] < per_target and in_now[t] + new_in[t] < max_in
     dev = lambda o: view(o) - mean[o]
+    shown = 0.0
     while max_moves is None or len(moves) < max_moves:
+        if osds and time.monotonic() - shown > 0.5:   # a long plan (no --max-moves) shows where it is
+            shown, now = time.monotonic(), {o: view(o) for o in osds}
+            progress(f"# planning: {plural(len(moves), 'move')}, "
+                     f"{sum(v > hi[o] for o, v in now.items())} OSDs over the band, "
+                     f"{sum(v < lo[o] for o, v in now.items())} under, "
+                     f"max {max(now.values()):.1f}%, min {min(now.values()):.1f}%")
         over = [o for o in osds if view(o) > hi[o] and o not in stuck and may_send(o) and slot(o)]
         under = [o for o in tgts if view(o) < lo[o] and o not in stuck and room(o) and not new_out[o]]
         if over:                                 # the fullest first, to any target
@@ -1534,6 +1541,7 @@ def balance_plan(st, tier_osds, *, targets=None, band=2, max_moves=None, usage_g
         used[s] -= b; used[t] += b
         moves.append(new_move(st, p, s, t, b, pairs, want, slots, planned, busy, su=pct(s), tu=tpct(t)))
         done.add(p["pgid"]); new_out[s] += 1; new_in[t] += 1; budget -= objs(p)
+    progress()
     def why(o):
         if o in stuck:
             return stuck[o]
