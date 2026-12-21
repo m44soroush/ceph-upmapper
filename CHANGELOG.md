@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2026-12-21
 
 - `balance`: a live progress line while it plans (moves so far, OSDs over and under the band, max and min %USE),
   so a long plan without `--max-moves` does not look stuck.
