@@ -20,40 +20,59 @@ controlled steps; then turn the mgr balancer back on.
 
 ## How it works
 
-1. **The mean.** For each CRUSH root that holds the device class's PGs, it takes the mean %USE of the device class's up+in OSDs
-   (moves never cross roots). Running moves count as done. On sources, old PGs still being deleted count as freed.
-   The goal is every OSD within the mean plus or minus `--band` (default 1).
-2. **Pick the next move**, one at a time:
-   - while an OSD is above the band, take the fullest one, and look at every clean PG shard on it and every target;
-   - when none is above, take the emptiest OSD below the band, and look at shards from any OSD above the mean.
-3. **Score.** A move of size b from s to t is scored by how much it lowers the sum of
-   `size * (use - mean)^2` over the two OSDs. Moves within 5% of the best score count as equal; among those it
-   takes the one that needs the fewest new pairs, then one whose primary has a free backfill slot, then the one
-   that evens the primaries most.
-4. **Limits.** No target goes above mean + band or `--max-use`; no source goes below mean - band.
-   `--max-moves`, `--per-target`, `--max-in`, `--max-out` and `--max-misplaced` cap the run.
-5. It repeats until every OSD is in the band, or no valid move is left.
+`balance` repeats one small step: take a PG from the fullest OSD and put it on the OSD where it helps most, usually
+the emptiest one. It stops when every OSD is close to the average.
+
+Example: 4 OSDs of the same size, average 70%, `--band 1`, so the goal is 69% to 71%. Each PG is 1% of an OSD.
+
+| %USE | osd.1 | osd.2 | osd.3 | osd.4 |
+|---|---|---|---|---|
+| start | 76 | 72 | 71 | 61 |
+| after 4 moves | 72 | 72 | 71 | 65 |
+| after 6 moves | 71 | 71 | 71 | 67 |
+| after 8 moves | 71 | 70 | 70 | 69 |
+
+First it empties the OSDs that are too full (osd.1 and osd.2). Then it fills the one that is still too empty (osd.4).
+
+Often many moves help the same. Then it takes, in this order:
+
+1. the one that adds the fewest upmap entries;
+2. one that can start now (its primary has a free backfill slot);
+3. the one that evens [the primaries](#primaries) most.
+
+## Primaries
+
+One OSD of every PG is its primary. Clients talk only to the primary, so an OSD with too many primaries works more
+than the others, even when its %USE is the same.
+
+The fair share of an OSD is its PGs divided by the number of copies (k + m on EC pools), counted per pool. With 3
+copies, an OSD with 90 PGs should be primary for about 30 of them.
+
+- `balance` moves PGs for %USE only. The primaries just decide between moves that are equal in everything else (3 in
+  the list above). So when %USE is already even, the primaries do not change.
+- To see them: `ceph-upmapper recovery-status --device-class hdd --all`, column `PGS (PRI)`.
+- Ceph can also change the primary without moving data, but only on replicated pools and with Reef or newer clients
+  (no kernel clients): see [its read balancer](https://docs.ceph.com/en/latest/rados/operations/read-balancer/).
+
+## Details
+
+- **The mean** is the average %USE of the up+in OSDs of the device class (a bigger OSD counts more). Each CRUSH root
+  has its own mean, and moves never cross roots.
+- **Running moves** count as done. On a source, old PGs that are still being deleted count as freed.
+- **The goal** is every OSD within the mean plus or minus `--band` (default 1).
+- **Too full:** while an OSD is above the band, it takes the fullest one and looks at every clean PG on it and every
+  target.
+- **Too empty:** when none is above, it takes the emptiest OSD below the band and looks at PGs from any OSD above the
+  mean.
+- **The score** of a move is how much it lowers the sum of `size * (use - mean)^2` over the two OSDs. Moves within 5%
+  of the best score count as equal.
+- **Limits:** no target goes above mean + band or `--max-use`, and no source goes below mean - band. `--max-moves`,
+  `--per-target`, `--max-in`, `--max-out` and `--max-misplaced` cap the run.
+- **The end:** every OSD is in the band, or no valid move is left.
 
 The plan prints the mean and band per root, how the spread changes (OSDs over and under the band, max, min,
 standard deviation), the SOURCE and TARGET tables, and for the OSDs still outside the band, the reason
 (`--max-moves`, targets full, no valid clean PG).
-
-## Primaries
-
-All client requests of a PG go to its primary, and every backfill of the PG needs a slot there. On replicated pools
-the primary also does the reads (the default). So an OSD that is primary of too many PGs works more than the others,
-even when its %USE is the same.
-
-- The fair share of an OSD, per pool: its PGs divided by the number of copies (k + m on EC pools).
-- `balance` uses it only to choose between moves that help %USE equally. It moves the same amount of data and
-  reaches the same %USE. On a test cluster with 209 OSDs and one new host, the primaries ended 1/3 closer to the
-  fair share (standard deviation 3.0, not 4.5).
-- It never moves data only for the primaries. When %USE is already even, or with a small `--max-moves`, the
-  primaries change little.
-- To see them: `ceph-upmapper recovery-status --device-class hdd --all`, column `PGS (PRI)`.
-- On replicated pools Ceph can change primaries without moving data: `osdmaptool` with `--read`, or the balancer
-  modes `read` and `upmap-read` (Ceph 19+). All clients must be Reef or newer, and kernel clients (RBD, CephFS) do
-  not support it; see [the Ceph docs](https://docs.ceph.com/en/latest/rados/operations/read-balancer/).
 
 ## Options
 
