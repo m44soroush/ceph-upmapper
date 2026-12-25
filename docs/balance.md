@@ -21,7 +21,7 @@ controlled steps; then turn the mgr balancer back on.
 
 1. **The mean.** For each CRUSH root that holds the device class's PGs, it takes the mean %USE of the device class's up+in OSDs
    (moves never cross roots). Running moves count as done. On sources, old PGs still being deleted count as freed.
-   The goal is every OSD within the mean plus or minus `--band` (default 2).
+   The goal is every OSD within the mean plus or minus `--band` (default 1).
 2. **Pick the next move**, one at a time:
    - while an OSD is above the band, take the fullest one, and look at every clean PG shard on it and every target;
    - when none is above, take the emptiest OSD below the band, and look at shards from any OSD above the mean.
@@ -39,7 +39,9 @@ standard deviation), the SOURCE and TARGET tables, and for the OSDs still outsid
 ## Options
 
 - `--device-class CLASS` (required): the OSDs to even out and the PGs to move.
-- `--band PCT`: the goal around the mean (default 2).
+- `--band PCT`: the goal around the mean (default 1). When one PG is bigger than the whole band (2 x `--band`
+  percent of an OSD: small OSDs with few PGs), some OSDs cannot get inside it and balance lists them; use a larger
+  `--band` there.
 - `--max-moves N`: at most N new moves in this run.
 - `--usage-ge PCT`: only sources at PCT %USE or more.
 - `--max-out N`: at most N outgoing moves per source in all.

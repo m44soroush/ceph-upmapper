@@ -1452,7 +1452,7 @@ def finish(args, moves, warn, srcs, tgts, notes={}, st=None, plan_only=False):
 
 TIE = 0.05    # balance: moves within 5% of the best gain count as equal; then fewer pairs, free slot
 
-def balance_plan(st, tier_osds, *, targets=None, band=2, max_moves=None, usage_ge=None, max_out=3, max_in=8,
+def balance_plan(st, tier_osds, *, targets=None, band=1, max_moves=None, usage_ge=None, max_out=3, max_in=8,
                  per_target=2, max_use=85, pool=None, budget=math.inf):
     """Greedy on the projected %USE (running moves count as done): move one clean shard at a time off the
     fullest OSD above mean+band (onto the emptiest below mean-band when none is above), the move that
@@ -1817,8 +1817,8 @@ def main(argv=None):
     helptext = "even out the %%USE of a device class: move clean PG shards off the fullest"
     p = sub.add_parser("balance", help=helptext, description=helptext % (), epilog=NOTES["balance"], formatter_class=fmt)
     p.add_argument("--device-class", "--tier", dest="tier", metavar="CLASS", required=True, help="the OSDs to even out and the PGs to move")
-    p.add_argument("--band", type=count(float), default=2, metavar="PCT",
-                   help="goal: every OSD within the mean of its CRUSH root +- PCT %%USE (default 2)")
+    p.add_argument("--band", type=count(float), default=1, metavar="PCT",
+                   help="goal: every OSD within the mean of its CRUSH root +- PCT %%USE (default 1)")
     p.add_argument("--max-moves", type=count(int), metavar="N", help="max new moves in this run (default no limit)")
     p.add_argument("--to", metavar="OSDS", help=f"only these targets (default: every OSD of the device class): {to}")
     p.add_argument("--to-host-ids", metavar="IDS", help=f"the same, by host number: {hostids}")

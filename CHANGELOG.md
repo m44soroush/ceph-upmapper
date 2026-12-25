@@ -6,6 +6,8 @@
   (allocation units, EC padding) or smaller (compression, holes). A new empty host filled by one big `balance` plan
   ended several points of %USE above the plan. All plans, their %USE AFTER and the sizes of `recovery-status` now use
   the pool's on-disk / logical ratio from `ceph df detail`.
+- `balance`: the default of `--band` is now 1 (was 2), so a plan evens %USE more closely and can have more moves.
+  `--band 2` gives the old goal.
 
 ## 0.2.0 - 2026-12-21
 

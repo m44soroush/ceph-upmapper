@@ -212,7 +212,7 @@ check("tier: ssd target and mixed PG skipped", [(m["pg"], m["t"]) for m in moves
 # 15. balance: 100 GiB disks, tier hdd = osd 0-11 on h0-h5 unless said otherwise
 def bal(pgs, use, tier=range(12), items=None, tree=TREE, gib=None, **kw):
     fake(pgs, items, use, tree, gib)
-    return bg.balance_plan(bg.State(full=True), set(tier), **kw)
+    return bg.balance_plan(bg.State(full=True), set(tier), **{"band": 2, **kw})     # the cases are built for +-2
 
 host = lambda o: o // 2
 def sane(r):
