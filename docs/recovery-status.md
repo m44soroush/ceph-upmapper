@@ -124,8 +124,8 @@ Pick filters show the OSDs they pick, also without a move (and hide the BALANCE 
 
 ## Limits
 
-- It reads `ceph pg ls`, `osd df`, `df detail`, `osd tree`, `osd pool ls detail` once, so a big cluster takes a
+- It reads `ceph pg ls`, `osd df`, `pg dump osds`, `osd tree`, `osd pool ls detail` once, so a big cluster takes a
   few seconds, plus the PG queries and the OSD questions (use `--no-settings` and `--no-pgs` to make it fast).
 - If the mgr has no PG stats yet (just after a mgr failover), the result may be empty; it warns.
-- Sizes are PG bytes scaled by the pool's on-disk / logical ratio from `df detail` (allocation units, padding,
-  compression). It is a pool average, so one PG can be a little bigger or smaller.
+- Sizes are PG bytes scaled by the pool's on-disk / logical ratio (allocation units, padding, compression; see
+  [how it works](how-it-works.md)). It is one ratio per pool, so one PG can be a little bigger or smaller.

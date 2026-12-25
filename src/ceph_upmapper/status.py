@@ -5,7 +5,7 @@
 # Incoming = the OSD is in the PG's up set but not in its acting set (a target).
 # Outgoing = the OSD is in the acting set but not in the up set (a source).
 # Sizes are what the OSD really gains or frees: on EC pools one chunk (PG bytes / k), times the pool's
-# on-disk / logical ratio from "df detail" (allocation units, stripe padding, compression).
+# on-disk / logical ratio from "pg dump osds" (allocation units, stripe padding, compression).
 # DONE of a backfilling PG = the target's real position, from its last_backfill in "pg query":
 #   backfill copies objects in the order of their (bit-reversed) hash, so the hash of the last
 #   copied object shows how far it is. Ceph's own object count (primary - target) can be wrong:
@@ -720,7 +720,7 @@ def _main(argv):
         time.sleep(o["eta"])
     status("reading OSD usage and pools ...")
     df = ceph("osd", "df") or die("ceph osd df failed")
-    detail = ceph("df", "detail") or die("ceph df detail failed")
+    disk = ceph("pg", "dump", "osds") or die("ceph pg dump osds failed")
     pools = ceph("osd", "pool", "ls", "detail")
     if pools is None:
         die("ceph osd pool ls detail failed")
@@ -747,7 +747,7 @@ def _main(argv):
             if not re.fullmatch(r"[0-9]+", kv):
                 die(f"cannot read k of erasure code profile {p['erasure_code_profile']}")
             k[str(p["pool_id"])] = int(kv)
-    ratio = on_disk(detail, stats(pgs), {int(i): v for i, v in k.items()})
+    ratio = on_disk(disk, stats(pgs), {int(i): v for i, v in k.items()})
     rows, bal, hidden = report(o, df, tree, pgs, pgs0, k, pools, q0, q, pool_id, ratio)
     sets_, slots = settings_and_slots(rows, o["all"]) if o["settings"] else ({}, {})
     status()

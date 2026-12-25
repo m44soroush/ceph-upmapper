@@ -1,5 +1,6 @@
 import json, os, re, sys
 from collections import Counter
+from statistics import median
 
 NONE = 2147483647
 # --device-class names: a CRUSH device class, or your own name for one from CEPH_TIERS ("fast=ssd,big=hdd")
@@ -13,17 +14,19 @@ def loads(s):             # JSON of a ceph call: one place for the quirks of its
         return json.loads(re.sub(r'("(?:\\.|[^"\\])*")|-?(?:inf|nan)\b', lambda m: m[1] or "null", s))
 
 
-def on_disk(df, pgs, k):   # {pool id: real / logical bytes} from `ceph df detail`; no entry = use 1
-    s = df.get("stats", {})
-    if s.get("num_per_pool_osds") != s.get("num_osds"):  # PGMap use_per_pool_stats: it reports logical sizes then
-        return {}
-    logical = Counter()
+def on_disk(dump, pgs, k):   # {pool id: real / logical bytes} from `ceph pg dump osds`; no entry = use 1
+    real = {(x["poolid"], x["osd"]): x["allocated"] for x in dump.get("pool_statfs", [])}
+    logical, targets, ratios = Counter(), set(), {}
     for p in pgs:
         pool = int(p["pgid"].split(".")[0])
-        logical[pool] += p.get("stat_sum", {}).get("num_bytes", 0) / k.get(pool, 1) * sum(o != NONE for o in p["acting"])
-    real = {x["id"]: x["stats"].get("data_bytes_used") for x in df.get("pools", [])}
-    # a pool average (OSD allocation units are not told apart); too big by the share of copies in flight or being deleted
-    return {i: real[i] / n for i, n in logical.items() if n and real.get(i)}
+        targets |= {(pool, o) for o in p["up"] if o not in p["acting"]}
+        for o in p["acting"]:
+            logical[pool, o] += p.get("stat_sum", {}).get("num_bytes", 0) / k.get(pool, 1)
+    for (pool, o), n in logical.items():      # a dead OSD is in no acting set: its old numbers are not used
+        if n and real.get((pool, o)):
+            ratios.setdefault(pool, []).append(((pool, o) in targets, real[pool, o] / n))
+    # the middle OSD: a few that still delete old PGs do not change it; targets hold half copied PGs, so only if all are
+    return {i: median([r for t, r in v if not t] or [r for _, r in v]) for i, v in ratios.items()}
 
 
 def resolve(nodes, spec):  # an OSD list (ids, ranges, any CRUSH bucket name) -> OSD ids; nodes = ceph osd tree by id

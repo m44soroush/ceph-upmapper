@@ -14,7 +14,7 @@ a, fx = sys.argv[1:], {FX!r}
 import os
 files = {{"osd tree -f json": os.environ.get("FX_TREE", "tree"), "pg ls -f json": os.environ.get("FX_PGLS", "pgls1"), "osd df -f json": os.environ.get("FX_DF", "df"),
           "osd pool ls detail -f json": "pools", "osd metadata -f json": "metadata",
-          "df detail -f json": os.environ.get("FX_DETAIL", "df-detail")}}
+          "pg dump osds -f json": os.environ.get("FX_DISK", "pg-osds")}}
 f = files.get(" ".join(a))
 if not f and a[:3] == ["osd", "erasure-code-profile", "get"]: f = "ecp-" + a[3]
 if not f and a[0] == "pg" and a[2:3] == ["query"]: f = "q1-" + a[1]
@@ -66,10 +66,11 @@ for name, args in CASES.items():
     diff = "\n".join(f"  want: {w!r}\n  got:  {g!r}" for w, g in zip(want.splitlines(), got.splitlines()) if w != g)[:2000]
     check(f"same output as expected/{name}.txt: {' '.join(args)}", rc == 0 and got == want, diff or err)
 
-# df-detail-ec: the EC pool (2) takes 1.5 times its PG bytes on disk; the replicated pool has no numbers there (1)
-rc, out, err = run(env={"FX_DETAIL": "df-detail-ec"})
+# pg-osds-ec: the EC pool (2) takes 1.5 times its PG bytes on disk (more on osd.0-3: they receive PGs of it); no numbers
+# for the replicated pool (1)
+rc, out, err = run(env={"FX_DISK": "pg-osds-ec"})
 size = lambda pg: {t[1:] for l in out.splitlines() if f" {pg} " in l for t in l.split() if t[0] in "+-" and t[-1] == "G"}
-check("the size of a move is its size on disk (df detail): EC 100G -> 150G, 60G -> 90.0G, replicated 90.0G stays",
+check("the size of a move is its size on disk (pg dump osds): EC 100G -> 150G, 60G -> 90.0G, replicated 90.0G stays",
       rc == 0 and size("2.1f") == {"150G"} and size("2.0") == {"90.0G"} and size("1.1d") == {"90.0G"}, out + err)
 
 rc, out, err = run("--no-pgs", env={"FX_INF": "1"})

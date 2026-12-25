@@ -91,7 +91,7 @@ standard deviation), the SOURCE and TARGET tables, and for the OSDs still outsid
 
 - It stops while PGs are degraded or not active, or a pool's pg_num changes (`--force` runs anyway). On `--apply`
   it checks this again.
-- The size of a move uses the pool's average on-disk ratio ([how it works](how-it-works.md)), so AFTER and the
+- The size of a move uses one on-disk ratio per pool ([how it works](how-it-works.md)), so AFTER and the
   `--max-use` check can be a little off when OSDs or PGs of one pool differ a lot.
 - The mean is per CRUSH root. Two groups of OSDs in **one** root that share a device class (for example two
   rules that take different buckets under the same root) get one mean. Give each group its own device class, or

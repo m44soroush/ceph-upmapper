@@ -181,10 +181,10 @@ class State:
     def __init__(self, full=False, df=False):
         progress("# reading the cluster (osd dump, osd tree, pg dump ...)")
         calls = [("osd", "dump"), ("osd", "tree"), ("osd", "crush", "rule", "dump"),
-                 ("pg", "dump", "pgs" if full else "pgs_brief")] + ([("osd", "df"), ("df", "detail")] if df else [])
+                 ("pg", "dump", "pgs" if full else "pgs_brief")] + ([("osd", "df"), ("pg", "dump", "osds")] if df else [])
         with ThreadPoolExecutor(len(calls)) as ex:      # the mon calls overlap; the mgr runs pg dump and osd df one at a time
             dump, tree, rules, pgs, *more = (f.result() for f in [ex.submit(ceph, *a) for a in calls])
-        self.df_json, self.df_detail = more or (None, None)
+        self.df_json, self.disk_json = more or (None, None)
         progress()
         self.pgs = pgs["pg_stats"] if isinstance(pgs, dict) else pgs
         self.nodes = {n["id"]: n for n in tree["nodes"]}
@@ -714,13 +714,13 @@ def tier_class(st, tier):
     return cls
 
 def load(st, pool=None, tier_osds=None, keep_small=False):
-    """osd df, shard size (on disk, by df detail), running moves (count and bytes per OSD), busy primaries, clean PGs.
+    """osd df, shard size (on disk, by pg dump osds), running moves (count and bytes per OSD), busy primaries, clean PGs.
     keep_small (drain --from OSD, all of it): also empty and tiny PGs (RGW index/log keep their data in omap)."""
     df = {n["id"]: n for n in (st.df_json or ceph("osd", "df"))["nodes"]}
     k = {name: int(ceph("osd", "erasure-code-profile", "get", name)["k"])
          for name in {p["erasure_code_profile"] for p in st.pools.values() if p.get("type") == 3}}
     div = {i: k[p["erasure_code_profile"]] if p.get("type") == 3 else 1 for i, p in st.pools.items()}
-    ratio = on_disk(st.df_detail or ceph("df", "detail"), st.pgs, div)   # omap is not in data_bytes_used: not scaled
+    ratio = on_disk(st.disk_json or ceph("pg", "dump", "osds"), st.pgs, div)   # omap is not in "allocated": not scaled
     chunk = lambda p: (p["stat_sum"]["num_bytes"] * ratio.get(pool_of(p["pgid"]), 1)
                        + p["stat_sum"].get("num_omap_bytes", 0)) / div[pool_of(p["pgid"])]
 

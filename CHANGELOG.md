@@ -5,7 +5,7 @@
 - Fix: the size of a shard was the PG's logical bytes (on EC pools, divided by k), but on disk it can be bigger
   (allocation units, EC padding) or smaller (compression, holes). A new empty host filled by one big `balance` plan
   ended several points of %USE above the plan. All plans, their %USE AFTER and the sizes of `recovery-status` now use
-  the pool's on-disk / logical ratio from `ceph df detail`.
+  the pool's on-disk / logical ratio, measured on its OSDs (`ceph pg dump osds`).
 - `balance`: the default of `--band` is now 1 (was 2), so a plan evens %USE more closely and can have more moves.
   `--band 2` gives the old goal.
 - `balance` also evens out the primaries: of moves that help %USE equally, it takes the one that brings the

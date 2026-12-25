@@ -38,7 +38,7 @@ def pg(pgid, up, acting=None, state="active+clean", gb=1, objs=0, mis=0):
             "stat_sum": {"num_bytes": gb * GB, "num_objects": objs, "num_object_copies": objs * len(up),
                          "num_objects_misplaced": mis}}
 
-def fake(pgs, items=None, use=None, tree=TREE, gib=None, down=(), df=None):
+def fake(pgs, items=None, use=None, tree=TREE, gib=None, down=(), disk=None):
     """Install a fake ceph(); pgs may be a list of PG lists, one per read."""
     reads = pgs if pgs and isinstance(pgs[0], list) else [pgs]
     dump = {"epoch": 7, "pools": POOLS, "osds": [{"osd": o, "up": int(o not in down), "in": 1} for o in range(16)],
@@ -49,12 +49,12 @@ def fake(pgs, items=None, use=None, tree=TREE, gib=None, down=(), df=None):
             "osd df": {"nodes": [{"id": o, "kb": kb(o), "kb_used": int(kb(o) * (use or {}).get(o, 10) / 100),
                                   "utilization": (use or {}).get(o, 10), "pgs": sum(o in p["acting"] for p in reads[0])}
                                  for o in range(16)]},
-            "balancer status": {"active": False, "mode": "upmap"}, "df detail": df or {"pools": []},
+            "balancer status": {"active": False, "mode": "upmap"}, "pg dump osds": disk or {"pool_statfs": []},
             "osd erasure-code-profile get ec21": {"k": "2", "m": "1"},
             "osd erasure-code-profile get ec42": {"k": "4", "m": "2"}}
     def ceph(*a):
         a = " ".join(a)
-        if a.startswith("pg dump"):
+        if a.startswith("pg dump pgs"):
             return {"pg_stats": reads.pop(0) if len(reads) > 1 else reads[0]}
         return data[a]
     bg.ceph = ceph
@@ -1465,23 +1465,35 @@ code, o, ran = bd_cli([pile + busy], "--max-in", "2", "--to", "10,12", "--apply"
 check("balance-degraded --apply: new OSDs already at --max-in (fewer than the old one) still get their move (lab bug)",
       "drop" not in o and len(ran) == 1 and ran[0][-1] in ("10", "12"))
 
-# 29. shard size on disk: `ceph df detail` data_bytes_used / the logical bytes of the copies
-def dfd(stats=None, **real):                # dfd(p3=GiB) = `ceph df detail` with data_bytes_used of pool 3
-    return {"stats": stats or {}, "pools": [{"id": int(n[1:]), "stats": {"data_bytes_used": int(v * GB)}} for n, v in real.items()]}
-ec8 = [pg(f"3.{i}", [0, 2, 4, 6, 8, 10], gb=8) for i in range(2)]                # 2 PGs * 8 GiB / 4 * 6 copies = 24 GiB
+# 29. shard size on disk: `ceph pg dump osds` allocated / logical bytes, per OSD, and the middle OSD of each pool
+def disk(pool, **osds):                     # disk(3, o0=4.4) = osd.0 has 4.4 GiB allocated for pool 3
+    return {"pool_statfs": [{"poolid": pool, "osd": int(n[1:]), "allocated": int(v * GB)} for n, v in osds.items()]}
+EC = [0, 2, 4, 6, 8, 10]
+ec8 = [pg(f"3.{i}", EC, gb=8) for i in range(2)]                      # 2 PGs * 8 GiB / k 4 = 4 GiB on each OSD
+at11 = {f"o{o}": 4.4 for o in EC}                                     # 1.1 times that on disk
 near = lambda r, want: r.keys() == want.keys() and all(abs(r[i] - want[i]) < 1e-6 for i in r)
-check("on_disk: EC 4+2 at 1.1", near(on_disk(dfd(p3=26.4), ec8, {3: 4}), {3: 1.1}))
-check("on_disk: a degraded PG has one copy less on disk (NONE in acting)",
-      near(on_disk(dfd(p3=11), [pg("3.0", [0, 2, 4, 6, 8, 10], [0, 2, 4, 6, 8, bg.NONE], gb=8)], {3: 4}), {3: 1.1}))
-check("on_disk: legacy OSDs without per pool stats: no ratio",
-      on_disk(dfd({"num_osds": 16, "num_per_pool_osds": 15}, p3=26.4), ec8, {3: 4}) == {}
-      and on_disk(dfd({"num_osds": 16, "num_per_pool_osds": 16}, p3=26.4), ec8, {3: 4}) != {})
-check("on_disk: no data_bytes_used yet and an omap only pool are left out",
-      on_disk(dfd(p3=0, p1=5), ec8 + [pg("1.0", [0, 2, 4], gb=0)], {3: 4}) == {})
-omap = pg("3.0", [0, 2, 4, 6, 8, 10], gb=8)
+check("on_disk: EC 4+2 at 1.1", near(on_disk(disk(3, **at11), ec8, {3: 4}), {3: 1.1}))
+dead = [pg(f"3.{i}", EC, EC[:5] + [bg.NONE], gb=8) for i in range(2)]
+check("on_disk: a dead OSD that is not purged does not count (Ceph keeps its last numbers)",
+      near(on_disk(disk(3, **at11), dead, {3: 4}), {3: 1.1}))
+moving = [pg("3.0", [12, 14] + EC[2:], EC, "active+remapped+backfilling", gb=8), pg("3.1", [12, 14] + EC[2:], gb=8)]
+check("on_disk: the half copied PG on the targets of a running move does not count",
+      near(on_disk(disk(3, o0=2.2, o2=2.2, o4=4.4, o6=4.4, o8=4.4, o10=4.4, o12=3.3, o14=3.3), moving, {3: 4}), {3: 1.1}))
+check("on_disk: old PGs still being deleted on a few OSDs do not count",
+      near(on_disk(disk(3, **dict(at11, o0=6.6, o2=5)), ec8, {3: 4}), {3: 1.1}))
+allin = [pg("3.0", [12, 14, 13, 15, 1, 3], EC, "active+remapped+backfilling", gb=8),
+         pg("3.1", EC, [12, 14, 13, 15, 1, 3], "active+remapped+backfilling", gb=8)]
+check("on_disk: every OSD is a target: all of them are used, better than no ratio",
+      near(on_disk(disk(3, **{f"o{o}": 2.4 for o in EC + [12, 14, 13, 15, 1, 3]}), allin, {3: 4}), {3: 1.2}))
+check("on_disk: OSDs without per pool numbers (made before Nautilus): the others are used, or no ratio",
+      near(on_disk(disk(3, o0=4.4), ec8, {3: 4}), {3: 1.1}) and on_disk({"pool_statfs": []}, ec8, {3: 4}) == {})
+check("on_disk: nothing allocated yet and an omap only pool are left out",
+      on_disk({"pool_statfs": disk(3, o0=0)["pool_statfs"] + disk(1, o0=5)["pool_statfs"]},
+              ec8 + [pg("1.0", [0, 2, 4], gb=0)], {3: 4}) == {})
+omap = pg("3.0", EC, gb=8)
 omap["stat_sum"]["num_omap_bytes"] = 4 * GB
-for full_df in (False, True):                 # load() reads df detail itself, or State read it
-    fake([omap], df=dfd(p3=13.2))
+for full_df in (False, True):                 # load() reads pg dump osds itself, or State read it
+    fake([omap], disk=disk(3, **{f"o{o}": 2.2 for o in EC}))
     size = bg.load(bg.State(full=True, df=full_df))[1](omap)
     check(f"load(), State df={full_df}: shard = (bytes * 1.1 + omap, not scaled) / k", abs(size - (8 * 1.1 + 4) / 4 * GB) < 1)
 

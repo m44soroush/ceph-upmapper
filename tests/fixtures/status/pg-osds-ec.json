@@ -1,0 +1,1 @@
+{"pool_statfs": [{"poolid": 2, "osd": 0, "allocated": 185220464640}, {"poolid": 2, "osd": 1, "allocated": 322122547200}, {"poolid": 2, "osd": 2, "allocated": 483183820800}, {"poolid": 2, "osd": 3, "allocated": 225485783040}, {"poolid": 2, "osd": 4, "allocated": 539555266560}, {"poolid": 2, "osd": 5, "allocated": 161061273600}, {"poolid": 2, "osd": 6, "allocated": 120795955200}]}
