@@ -2,6 +2,7 @@
 """Random clusters for `ceph-upmapper balance`: plan, put the moves into the fake cluster (some finish, some keep
 running), plan again, and check the invariants every round. Run: python3 tests/test_balance.py [seed ...]"""
 import importlib.util, math, os, random, sys, time
+from collections import Counter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "src"))
@@ -42,7 +43,7 @@ class Sim:
                 assert bg.apply_items(raw, pairs) == up
                 avg = share * fill / (n * width)
                 self.bytes[pg] = avg * (rnd.uniform(0.85, 1.15) if pool == 1 else rnd.uniform(0.3, 1.7)) * (4 if pool == 1 else 1)
-                self.pgs[pg] = dict(pgid=pg, up=up, acting=list(up), acting_primary=up[0], state="active+clean",
+                self.pgs[pg] = dict(pgid=pg, up=up, acting=list(up), acting_primary=up[0], up_primary=up[0], state="active+clean",
                                     stat_sum={"num_bytes": self.bytes[pg]})
         self.base = {x: 0.005 * self.size[x] for x in osds}  # bluestore overhead that never moves
 
@@ -101,7 +102,7 @@ class Sim:
         p = self.pgs[m["pg"]]
         self.items[m["pg"]] = m["new"]
         p["acting"], p["up"] = list(p["up"]), bg.apply_items(self.raw[m["pg"]], m["new"])
-        p["state"] = "active+remapped+backfill_wait"
+        p["state"], p["up_primary"] = "active+remapped+backfill_wait", p["up"][0]
 
     def finish(self, share):                        # some running moves end: acting = up, data moved
         for p in self.pgs.values():
@@ -174,20 +175,29 @@ def run(seed, rounds=400):
                 sd=(b0[4], math.sqrt(sum((v - mean) ** 2 for v in pct.values()) / len(pct))),
                 moved=moved, excess=excess, deficit=deficit, left=len(out), fails=fails)
 
+def uneven(sim):
+    """how far the primaries are from the fair share (PGs / copies): sum of squares over every pool and OSD"""
+    x = Counter()
+    for pg, p in sim.pgs.items():
+        x[pg[0], p["up_primary"]] += 1
+        for o in p["up"]:
+            x[pg[0], o] -= 1 / len(p["up"])
+    return sum(v * v for v in x.values())
+
 def fill_new_hosts(seed):
     """One plan with no limits on a cluster with empty hosts, all moves done: (moves, the worst gap in %USE points
-    between the real %USE of an OSD and the plan's AFTER), or None without an empty host."""
+    between the real %USE of an OSD and the plan's AFTER, uneven primaries before and after), or None without one."""
     sim = Sim(seed)
     if not sim.new:
         return None
-    bg.ceph = sim.ceph
+    bg.ceph, pri = sim.ceph, uneven(sim)
     r = bg.balance_plan(bg.State(full=True), set(sim.host),
                         **dict(PLAN, max_moves=None, max_out=math.inf, max_in=math.inf, per_target=math.inf))
     for m in r.moves:
         sim.move(m)
     sim.finish(1.0)
     used = sim.used()
-    return len(r.moves), max(abs(100 * used[x] / sim.size[x] - after) for x, after in r.after.items())
+    return len(r.moves), max(abs(100 * used[x] / sim.size[x] - after) for x, after in r.after.items()), pri, uneven(sim)
 
 if __name__ == "__main__":
     seeds = [int(s) for s in sys.argv[1:]] or SEEDS
@@ -206,11 +216,18 @@ if __name__ == "__main__":
             print("     FAIL " + f)
         bad += bool(x["fails"])
     print("ratio = moved / max(bytes above mean+band, bytes missing below mean-band), both at the start")
+    pri = [0, 0]
     for seed in seeds:
         x = fill_new_hosts(seed)
         if x:
+            pri = [pri[0] + x[2], pri[1] + x[3]]
             ok = x[1] <= 0.2
             print(f"{'ok  ' if ok else 'FAIL'} seed {seed}: empty host filled by one plan of {x[0]} moves, real %USE at most "
                   f"{x[1]:.2f} points from AFTER", flush=True)
             bad += not ok
+    if pri[0]:                                      # 1.01 when balance does not look at primaries
+        ok = pri[1] <= 0.7 * pri[0]
+        print(f"{'ok  ' if ok else 'FAIL'} primaries: distance from the fair share after / before these plans "
+              f"{pri[1] / pri[0]:.2f} (at most 0.70)")
+        bad += not ok
     sys.exit(1 if bad else 0)

@@ -34,6 +34,7 @@ GB = 1 << 30
 def pg(pgid, up, acting=None, state="active+clean", gb=1, objs=0, mis=0):
     acting = acting or up
     return {"pgid": pgid, "up": up, "acting": acting, "acting_primary": acting[0], "state": state,
+            "up_primary": next((o for o in up if o != bg.NONE), -1),
             "stat_sum": {"num_bytes": gb * GB, "num_objects": objs, "num_object_copies": objs * len(up),
                          "num_objects_misplaced": mis}}
 
@@ -253,7 +254,25 @@ check("balance: removing a pair wins when the gain is equal", r.moves[0]["pg"] =
 bg.pri_slots = lambda osds: {0: (1, 1), 6: (0, 1)}
 r = bal([pg("1.0", [0, 2, 4], gb=2), pg("1.1", [6, 0, 8], gb=2)], {0: 70}, max_moves=1)
 check("balance: free primary slot wins when the gain is equal", r.moves[0]["pg"] == "1.1" and r.moves[0]["pri"] == "0/1")
+
+# 15b. balance: with equal gain and slots, the move that evens the primaries (osd.0 is the fullest, all PGs are on it)
+lead, member = [pg(f"1.{i}", [0, 2, 4], gb=2) for i in range(5)], [pg(f"1.{10 + i}", [6, 0, 8], gb=2) for i in range(5)]
+r = bal(member[:1] + lead, {0: 70}, max_moves=1)
+check("balance: a free primary slot goes before even primaries", r.moves[0]["pg"] == "1.10")
 bg.pri_slots = lambda osds: {}
+r = bal(member[:1] + lead, {0: 70}, max_moves=1)
+check("balance: primary of too many PGs: a PG it is primary of moves", r.moves[0]["pg"] in {p["pgid"] for p in lead})
+r = bal(lead[:1] + member, {0: 70}, max_moves=1)
+check("balance: primary of too few PGs: a PG it is not primary of moves", r.moves[0]["pg"] in {p["pgid"] for p in member})
+r = bal([dict(member[0], stat_sum={"num_bytes": 3 * GB})] + lead, {0: 70}, max_moves=1)
+check("balance: more bytes still win over even primaries", r.moves[0]["pg"] == "1.10")
+aff = [dict(pg(f"3.{i}", [0, 2, 4, 6, 8, 10], gb=8), up_primary=2) for i in range(2)]    # primary-affinity: not the first
+own = [dict(pg(f"3.{10 + i}", [2, 0, 4, 6, 8, 10], gb=8), up_primary=0) for i in range(4)]
+r = bal(aff + own, {0: 70}, tier=range(16), max_moves=1)
+check("balance: the primary is up_primary, not the first OSD (EC with primary-affinity)", r.moves[0]["pg"] in {p["pgid"] for p in own})
+other = [pg(f"3.{i}", [0, 2, 4, 6, 8, 10], gb=8) for i in range(9)]
+r = bal(lead[:1] + member + other, {0: 70}, tier=range(16), pool=1, max_moves=1)
+check("balance: primaries count per pool (osd.0: too few in pool 1, too many in pool 3)", r.moves[0]["pg"] in {p["pgid"] for p in member})
 
 r = bal(rep, {0: 70, 2: 60}, max_moves=2)
 check("balance: --max-moves", len(r.moves) == 2 and r.left[0] == "--max-moves 2")
@@ -281,7 +300,7 @@ check("balance: an 8 GiB move would push the target over mean+band: only 2 GiB o
 r = bal(mixed, {o: 40 for o in range(12)} | {0: 45.5, 11: 30})
 check("balance: an 8 GiB move would push the source under mean-band: only 2 GiB ones", r.moves and sane(r)
       and {m["size"] for m in r.moves} == {2 * GB})
-r = bal([pg(f"1.{i}", [0, 2, 10]) for i in range(3)] + [pg(f"1.{10 + i}", [1, 3, 4]) for i in range(3)],
+r = bal([pg(f"1.{i}", [0, 2, 10]) for i in range(3)] + [pg(f"1.{10 + i}", [3, 1, 4]) for i in range(3)],   # osd.1 leads none: first target
         {o: 38.5 for o in range(12)} | {0: 50, 11: 20}, max_out=1)
 check("balance: an OSD that gets a new move sends none", r.moves[0]["t"] == 1 and all(m["s"] != 1 for m in r.moves)
       and len(r.moves) > 1)
@@ -320,7 +339,7 @@ first = [pg("1.0", [0, 2, 4], gb=2), pg("1.1", [0, 6, 8], gb=2)]
 second = [first[0], pg("1.1", [0, 6, 8], [0, 6, 4], "active+remapped+backfilling", gb=2)]
 fake([first, second, [pg("1.0", [1, 2, 4], [0, 2, 4], "active+remapped+backfill_wait", gb=2), second[1]]], use={0: 70})
 ran = []
-args = SimpleNamespace(cmd="balance", verbose=False, force=False, tier="disks", to=None, band=2, max_moves=2, usage_ge=None, max_out=3, max_in=8,
+args = SimpleNamespace(cmd="balance", verbose=False, force=False, tier="disks", to="1,3", band=2, max_moves=2, usage_ge=None, max_out=3, max_in=8,
                        per_target=1, max_use=85, pool=None, apply=True, yes=True, exclude_osds=None, exclude_host_ids=None, to_host_ids=None, from_host_ids=None, max_misplaced=None)
 out = io.StringIO()
 with contextlib.redirect_stdout(out):

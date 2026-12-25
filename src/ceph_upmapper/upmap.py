@@ -58,6 +58,7 @@ notes:
 Evens out the real %USE (Ceph's balancer evens out PG counts). Running moves count as done. It moves clean PG
 shards off the fullest OSD above the root mean + --band, each to the target where it helps most; no target goes
 above mean + band, no source below mean - band. Old PGs being deleted count as freed.
+Of moves that help %USE equally, it takes the one that also evens the primaries. It never moves data only for that.
 It stops while PGs are degraded or not active, or a pool's pg_num changes (--force to run anyway).
 It does not run while the mgr balancer is on in upmap mode.
 """,
@@ -1450,7 +1451,7 @@ def finish(args, moves, warn, srcs, tgts, notes={}, st=None, plan_only=False):
     bad = [m["pg"] for m in ok if not same_up(st, m["pg"], up.get(m["pg"]), m["want"])]
     print(c("33" if bad else "32", f"# {len(ok) - len(bad)} of {plural(len(ok), 'PG')} have the planned up set" + (": wrong " + " ".join(bad) if bad else "")))
 
-TIE = 0.05    # balance: moves within 5% of the best gain count as equal; then fewer pairs, free slot
+TIE = 0.05    # balance: moves within 5% of the best gain count as equal; then fewer pairs, free slot, even primaries
 
 def balance_plan(st, tier_osds, *, targets=None, band=1, max_moves=None, usage_ge=None, max_out=3, max_in=8,
                  per_target=2, max_use=85, pool=None, budget=math.inf):
@@ -1496,6 +1497,19 @@ def balance_plan(st, tier_osds, *, targets=None, band=1, max_moves=None, usage_g
         if k not in dm_memo:
             dm_memo[k] = drain_move(st, p, s, t)
         return dm_memo[k]
+    extra = Counter()                            # {(pool, osd): primaries above its fair share, PGs / copies}
+    for p in st.pgs:
+        extra[pool_of(p["pgid"]), p["up_primary"]] += 1
+        up = [o for o in p["up"] if o != NONE]
+        for o in up:
+            extra[pool_of(p["pgid"]), o] -= 1 / len(up)
+    carry = lambda p, s: (p["up_primary"] == s) - 1 / len(p["up"])     # what the shard on s takes along to its target
+    def evens(p, s, t):                          # how much the move lowers the sum of extra^2
+        pl, c = pool_of(p["pgid"]), carry(p, s)
+        return 2 * c * (extra[pl, s] - extra[pl, t] - c)
+    def rank(m):
+        slot_state, load = slot_rank(slots, planned, busy, m[1]["acting_primary"])
+        return len(m[5]) - len(st.items.get(m[1]["pgid"], [])), slot_state, -evens(*m[1:4]), load, -m[0]
     shown = 0.0
     while max_moves is None or len(moves) < max_moves:
         if osds and time.monotonic() - shown > 0.5:   # a long plan (no --max-moves) shows where it is
@@ -1552,9 +1566,9 @@ def balance_plan(st, tier_osds, *, targets=None, band=1, max_moves=None, usage_g
         ask = {m[1]["acting_primary"] for m in best} - asked
         if ask:
             slots.update(pri_slots(ask)); asked |= ask
-        gain, p, s, t, b, pairs, want = min(best, key=lambda m: (len(m[5]) - len(st.items.get(m[1]["pgid"], [])),
-                                            slot_rank(slots, planned, busy, m[1]["acting_primary"]), -m[0]))
+        gain, p, s, t, b, pairs, want = min(best, key=rank)
         used[s] -= b; used[t] += b
+        extra[pool_of(p["pgid"]), s] -= carry(p, s); extra[pool_of(p["pgid"]), t] += carry(p, s)
         moves.append(new_move(st, p, s, t, b, pairs, want, slots, planned, busy, su=pct(s), tu=tpct(t)))
         done.add(p["pgid"]); new_out[s] += 1; new_in[t] += 1; budget -= objs(p)
     progress()

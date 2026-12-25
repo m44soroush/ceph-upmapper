@@ -8,6 +8,8 @@
   the pool's on-disk / logical ratio from `ceph df detail`.
 - `balance`: the default of `--band` is now 1 (was 2), so a plan evens %USE more closely and can have more moves.
   `--band 2` gives the old goal.
+- `balance` also evens out the primaries: of moves that help %USE equally, it takes the one that brings the
+  primaries of the pool closer to the fair share. The amount of data moved and the final %USE stay the same.
 
 ## 0.2.0 - 2026-12-21
 

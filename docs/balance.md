@@ -1,6 +1,7 @@
 # balance
 
-Evens out the real %USE of the OSDs of one device class, by moving clean PG shards off the fullest OSDs.
+Evens out the real %USE of the OSDs of one device class, by moving clean PG shards off the fullest OSDs. With the
+same moves it also evens out [the primaries](#primaries).
 
 ```bash
 ceph-upmapper balance --device-class hdd  # plan
@@ -27,7 +28,8 @@ controlled steps; then turn the mgr balancer back on.
    - when none is above, take the emptiest OSD below the band, and look at shards from any OSD above the mean.
 3. **Score.** A move of size b from s to t is scored by how much it lowers the sum of
    `size * (use - mean)^2` over the two OSDs. Moves within 5% of the best score count as equal; among those it
-   takes the one that needs the fewest new pairs, then the one whose primary has a free backfill slot.
+   takes the one that needs the fewest new pairs, then one whose primary has a free backfill slot, then the one
+   that evens the primaries most.
 4. **Limits.** No target goes above mean + band or `--max-use`; no source goes below mean - band.
    `--max-moves`, `--per-target`, `--max-in`, `--max-out` and `--max-misplaced` cap the run.
 5. It repeats until every OSD is in the band, or no valid move is left.
@@ -35,6 +37,23 @@ controlled steps; then turn the mgr balancer back on.
 The plan prints the mean and band per root, how the spread changes (OSDs over and under the band, max, min,
 standard deviation), the SOURCE and TARGET tables, and for the OSDs still outside the band, the reason
 (`--max-moves`, targets full, no valid clean PG).
+
+## Primaries
+
+All client requests of a PG go to its primary, and every backfill of the PG needs a slot there. On replicated pools
+the primary also does the reads (the default). So an OSD that is primary of too many PGs works more than the others,
+even when its %USE is the same.
+
+- The fair share of an OSD, per pool: its PGs divided by the number of copies (k + m on EC pools).
+- `balance` uses it only to choose between moves that help %USE equally. It moves the same amount of data and
+  reaches the same %USE. On a test cluster with 209 OSDs and one new host, the primaries ended 1/3 closer to the
+  fair share (standard deviation 3.0, not 4.5).
+- It never moves data only for the primaries. When %USE is already even, or with a small `--max-moves`, the
+  primaries change little.
+- To see them: `ceph-upmapper recovery-status --device-class hdd --all`, column `PGS (PRI)`.
+- On replicated pools Ceph can change primaries without moving data: `osdmaptool` with `--read`, or the balancer
+  modes `read` and `upmap-read` (Ceph 19+). All clients must be Reef or newer, and kernel clients (RBD, CephFS) do
+  not support it; see [the Ceph docs](https://docs.ceph.com/en/latest/rados/operations/read-balancer/).
 
 ## Options
 
