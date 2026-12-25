@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 - 2026-12-26
 
 - Fix: the size of a shard was the PG's logical bytes (on EC pools, divided by k), but on disk it can be bigger
   (allocation units, EC padding) or smaller (compression, holes). A new empty host filled by one big `balance` plan
@@ -15,8 +15,8 @@
 
 - `balance`: a live progress line while it plans (moves so far, OSDs over and under the band, max and min %USE),
   so a long plan without `--max-moves` does not look stuck.
-- `balance`: plans more than 3 times faster and makes the same plan. A full plan for one new host on a 209-OSD
-  cluster went from 10 minutes to under 3. Answers that cannot change during a plan are now worked out once:
+- `balance`: plans more than 3 times faster and makes the same plan. A full plan for one new host on about 200
+  OSDs went from 10 minutes to under 3. Answers that cannot change during a plan are now worked out once:
   the upmap pairs of each candidate move (on equal OSDs thousands of moves tie and were worked out again on
   every move), each target check and each PG's shard size. Targets and sources that cannot take part are left
   out once per move, and every primary is asked for its backfill slots at once, in parallel.
