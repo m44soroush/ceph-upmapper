@@ -1,0 +1,1 @@
+{"stats": {"num_osds": 7, "num_per_pool_osds": 7}, "pools": [{"id": 2, "name": "ec", "stats": {"data_bytes_used": 1779727073280}}]}

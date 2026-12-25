@@ -13,9 +13,9 @@ ceph-upmapper balance --device-class hdd --exclude-osds 130 --max-misplaced 0.5 
 - After planned work (adding hosts, a drain), to even out %USE, with the mgr balancer off.
 - When the mgr balancer has even PG counts but uneven bytes (PGs of different sizes, a few big pools).
 
-It is simple. [TheJJ's ceph-balancer](https://github.com/TheJJ/ceph-balancer) is better at this job: it knows
-about compression, supports rules with many steps, and keeps PG counts near the mgr balancer's target. Use
-`balance` for small, controlled steps; then turn the mgr balancer back on.
+It is simple. [TheJJ's ceph-balancer](https://github.com/TheJJ/ceph-balancer) is better at this job: it
+supports rules with many steps, and keeps PG counts near the mgr balancer's target. Use `balance` for small,
+controlled steps; then turn the mgr balancer back on.
 
 ## How it works
 
@@ -51,7 +51,8 @@ standard deviation), the SOURCE and TARGET tables, and for the OSDs still outsid
 
 - It stops while PGs are degraded or not active, or a pool's pg_num changes (`--force` runs anyway). On `--apply`
   it checks this again.
-- Compressed pools: the size of a move ignores compression, so AFTER and the `--max-use` check can be wrong.
+- The size of a move uses the pool's average on-disk ratio ([how it works](how-it-works.md)), so AFTER and the
+  `--max-use` check can be a little off when OSDs or PGs of one pool differ a lot.
 - The mean is per CRUSH root. Two groups of OSDs in **one** root that share a device class (for example two
   rules that take different buckets under the same root) get one mean. Give each group its own device class, or
   limit the run with `--pool` and `--to`.

@@ -47,7 +47,8 @@ failure domain of such rules.
 ## Plan, then apply
 
 Every command first reads the cluster once (`osd dump`, `osd tree`, `osd crush rule dump`, `pg dump`, and for
-most commands `osd df`), and makes a plan from that one read. Without `--apply` it prints the plan and stops.
+most commands `osd df` and `df detail`), and makes a plan from that one read. Without `--apply` it prints the plan
+and stops.
 
 With `--apply`:
 
@@ -98,12 +99,14 @@ upmap change, undoing a move that already finished moves the data again.
 
 - The size of a move is the PG's bytes plus its omap bytes (RGW index and log PGs keep their data in omap). For
   EC it is divided by k: one shard.
+- The PG's bytes (not omap) are first scaled by the pool's ratio of bytes on disk (`data_bytes_used` in
+  `df detail`) to logical bytes: allocation units, EC stripe padding and compression make the two differ. It is an
+  average of the pool, so OSDs with different allocation units are not told apart.
 - AFTER (%USE after the moves) counts running moves as done: a source loses the size of each outgoing move, a
   target gains the part of each incoming move that is not copied yet (its `kb_used` already holds the copied
   part).
 - Old PGs that an OSD still deletes after a move (`numpg_removing`) free space later by themselves. `drain` and
   `balance` count them as freed on sources; `recovery-status` does not count them.
-- Compression is not known to the tool: on compressed pools the size of a move is too big.
 
 ## Ceph facts the tool relies on
 

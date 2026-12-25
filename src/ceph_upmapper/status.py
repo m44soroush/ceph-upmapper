@@ -4,7 +4,8 @@
 #
 # Incoming = the OSD is in the PG's up set but not in its acting set (a target).
 # Outgoing = the OSD is in the acting set but not in the up set (a source).
-# Sizes are what the OSD really gains or frees: on EC pools one chunk (PG bytes / k).
+# Sizes are what the OSD really gains or frees: on EC pools one chunk (PG bytes / k), times the pool's
+# on-disk / logical ratio from "df detail" (allocation units, stripe padding, compression).
 # DONE of a backfilling PG = the target's real position, from its last_backfill in "pg query":
 #   backfill copies objects in the order of their (bit-reversed) hash, so the hash of the last
 #   copied object shows how far it is. Ceph's own object count (primary - target) can be wrong:
@@ -16,7 +17,7 @@ import math, os, re, socket, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 from itertools import zip_longest
 from . import NAME
-from .common import ALIAS, NONE, loads, resolve
+from .common import ALIAS, NONE, loads, on_disk, resolve
 
 HELP = """Usage: {0} [filters] [--all] [--sort use|size|after] [--no-pgs] [--no-balance] [--eta [SEC]] [--no-settings] [--no-color]
 
@@ -217,7 +218,7 @@ def query_pgs(pgs):
     return dict(parallel(one, todo))
 
 
-def report(o, df, tree, pgs, pgs0, k, pools, q0, q, pool_id):
+def report(o, df, tree, pgs, pgs0, k, pools, q0, q, pool_id, ratio):
     """Rows in print order: an ("osd", ...) row, then its ("pg", ...) rows; the %USE of every OSD for the
     BALANCE block (None when it is not shown); and how many OSDs without a move are hidden."""
     pgnum = {str(p["pool_id"]): p["pg_num"] for p in pools}
@@ -255,7 +256,7 @@ def report(o, df, tree, pgs, pgs0, k, pools, q0, q, pool_id):
         if p["up_primary"] != p["acting_primary"] and (not pool_id or pl == pool_id):
             pri_move[p["acting_primary"]] = pri_move.get(p["acting_primary"], 0) - 1
             pri_move[p["up_primary"]] = pri_move.get(p["up_primary"], 0) + 1
-        nbytes = (s.get("num_bytes", 0) + s.get("num_omap_bytes", 0)) / k.get(pl, 1)   # omap: RGW index, like upmap
+        nbytes = (s.get("num_bytes", 0) * ratio.get(int(pl), 1) + s.get("num_omap_bytes", 0)) / k.get(pl, 1)   # like upmap
         st = "stale" if "stale" in p["state"] else "toofull" if "toofull" in p["state"] \
             else "run" if re.search("backfilling|recovering", p["state"]) \
             else "wait" if re.search(r"(^|\+)active(\+|$)", p["state"]) else "peer"
@@ -719,6 +720,7 @@ def _main(argv):
         time.sleep(o["eta"])
     status("reading OSD usage and pools ...")
     df = ceph("osd", "df") or die("ceph osd df failed")
+    detail = ceph("df", "detail") or die("ceph df detail failed")
     pools = ceph("osd", "pool", "ls", "detail")
     if pools is None:
         die("ceph osd pool ls detail failed")
@@ -745,7 +747,8 @@ def _main(argv):
             if not re.fullmatch(r"[0-9]+", kv):
                 die(f"cannot read k of erasure code profile {p['erasure_code_profile']}")
             k[str(p["pool_id"])] = int(kv)
-    rows, bal, hidden = report(o, df, tree, pgs, pgs0, k, pools, q0, q, pool_id)
+    ratio = on_disk(detail, stats(pgs), {int(i): v for i, v in k.items()})
+    rows, bal, hidden = report(o, df, tree, pgs, pgs0, k, pools, q0, q, pool_id, ratio)
     sets_, slots = settings_and_slots(rows, o["all"]) if o["settings"] else ({}, {})
     status()
     head = f"{socket.gethostname().split('.')[0]}  {time.strftime('%Y-%m-%d %H:%M')}"   # so saved outputs can be compared

@@ -56,8 +56,8 @@ class Sim:
             out.append(x); hosts.add(self.host[x])
         return out
 
-    def chunk(self, pg):
-        return self.bytes[pg] / (4 if pg.startswith("1.") else 1)
+    def chunk(self, pg):                            # real bytes of a shard: on disk the EC pool takes 10% over its PG stats
+        return self.bytes[pg] / 4 * 1.10 if pg.startswith("1.") else self.bytes[pg]
 
     def used(self, by="acting"):
         u = dict(self.base)
@@ -88,6 +88,9 @@ class Sim:
         if a == "osd df":
             u = self.used()
             return {"nodes": [{"id": x, "kb": self.size[x] / 1024, "kb_used": u[x] / 1024} for x in self.host]}
+        if a == "df detail":
+            return {"pools": [{"id": i, "stats": {"data_bytes_used": sum(self.chunk(pg) * len(p["acting"])
+                    for pg, p in self.pgs.items() if bg.pool_of(pg) == i)}} for i in (1, 2)]}
         if a == "balancer status":
             return {"active": False, "mode": "upmap"}
         if a == "osd erasure-code-profile get ec42":
@@ -171,6 +174,21 @@ def run(seed, rounds=400):
                 sd=(b0[4], math.sqrt(sum((v - mean) ** 2 for v in pct.values()) / len(pct))),
                 moved=moved, excess=excess, deficit=deficit, left=len(out), fails=fails)
 
+def fill_new_hosts(seed):
+    """One plan with no limits on a cluster with empty hosts, all moves done: (moves, the worst gap in %USE points
+    between the real %USE of an OSD and the plan's AFTER), or None without an empty host."""
+    sim = Sim(seed)
+    if not sim.new:
+        return None
+    bg.ceph = sim.ceph
+    r = bg.balance_plan(bg.State(full=True), set(sim.host),
+                        **dict(PLAN, max_moves=None, max_out=math.inf, max_in=math.inf, per_target=math.inf))
+    for m in r.moves:
+        sim.move(m)
+    sim.finish(1.0)
+    used = sim.used()
+    return len(r.moves), max(abs(100 * used[x] / sim.size[x] - after) for x, after in r.after.items())
+
 if __name__ == "__main__":
     seeds = [int(s) for s in sys.argv[1:]] or SEEDS
     print(f"{'seed':>4} {'hosts':>5} {'new':>3} {'OSDs':>4} {'PGs':>5} {'rounds':>6} {'moves':>5} {'max dev %':>13} "
@@ -188,4 +206,11 @@ if __name__ == "__main__":
             print("     FAIL " + f)
         bad += bool(x["fails"])
     print("ratio = moved / max(bytes above mean+band, bytes missing below mean-band), both at the start")
+    for seed in seeds:
+        x = fill_new_hosts(seed)
+        if x:
+            ok = x[1] <= 0.2
+            print(f"{'ok  ' if ok else 'FAIL'} seed {seed}: empty host filled by one plan of {x[0]} moves, real %USE at most "
+                  f"{x[1]:.2f} points from AFTER", flush=True)
+            bad += not ok
     sys.exit(1 if bad else 0)

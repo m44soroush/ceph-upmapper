@@ -1,4 +1,5 @@
 import json, os, re, sys
+from collections import Counter
 
 NONE = 2147483647
 # --device-class names: a CRUSH device class, or your own name for one from CEPH_TIERS ("fast=ssd,big=hdd")
@@ -10,6 +11,19 @@ def loads(s):             # JSON of a ceph call: one place for the quirks of its
         return json.loads(s)
     except ValueError:    # 18.2.0-18.2.4, 19.2.0-19.2.6 write a float that is not finite as inf, -inf, nan, -nan
         return json.loads(re.sub(r'("(?:\\.|[^"\\])*")|-?(?:inf|nan)\b', lambda m: m[1] or "null", s))
+
+
+def on_disk(df, pgs, k):   # {pool id: real / logical bytes} from `ceph df detail`; no entry = use 1
+    s = df.get("stats", {})
+    if s.get("num_per_pool_osds") != s.get("num_osds"):  # PGMap use_per_pool_stats: it reports logical sizes then
+        return {}
+    logical = Counter()
+    for p in pgs:
+        pool = int(p["pgid"].split(".")[0])
+        logical[pool] += p.get("stat_sum", {}).get("num_bytes", 0) / k.get(pool, 1) * sum(o != NONE for o in p["acting"])
+    real = {x["id"]: x["stats"].get("data_bytes_used") for x in df.get("pools", [])}
+    # a pool average (OSD allocation units are not told apart); too big by the share of copies in flight or being deleted
+    return {i: real[i] / n for i, n in logical.items() if n and real.get(i)}
 
 
 def resolve(nodes, spec):  # an OSD list (ids, ranges, any CRUSH bucket name) -> OSD ids; nodes = ceph osd tree by id
