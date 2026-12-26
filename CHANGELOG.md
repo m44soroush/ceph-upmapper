@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `remove` works for a dead OSD: one that is out but still has its crush weight. It sets the weight to 0 and every PG
+  keeps its target, also a backfill or rebuild that runs now, so the purge after it moves no data. Before, it said
+  "nothing to do", and the purge then moved other PGs. A host with dead and live OSDs goes in one run.
+- `remove` stops when an OSD is down but still in, and says to mark it out first.
+- `remove` also sets `nobackfill` while it works: `norebalance` does not stop the backfill of a degraded PG (`--force`).
+
 ## 0.3.0 - 2026-12-26
 
 - Fix: the size of a shard was the PG's logical bytes (on EC pools, divided by k), but on disk it can be bigger

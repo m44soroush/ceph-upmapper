@@ -38,10 +38,10 @@ def pg(pgid, up, acting=None, state="active+clean", gb=1, objs=0, mis=0):
             "stat_sum": {"num_bytes": gb * GB, "num_objects": objs, "num_object_copies": objs * len(up),
                          "num_objects_misplaced": mis}}
 
-def fake(pgs, items=None, use=None, tree=TREE, gib=None, down=(), disk=None):
+def fake(pgs, items=None, use=None, tree=TREE, gib=None, down=(), disk=None, out=()):
     """Install a fake ceph(); pgs may be a list of PG lists, one per read."""
     reads = pgs if pgs and isinstance(pgs[0], list) else [pgs]
-    dump = {"epoch": 7, "pools": POOLS, "osds": [{"osd": o, "up": int(o not in down), "in": 1} for o in range(16)],
+    dump = {"epoch": 7, "pools": POOLS, "osds": [{"osd": o, "up": int(o not in down), "in": int(o not in out)} for o in range(16)],
             "pg_upmap_items": [{"pgid": k, "mappings": [{"from": f, "to": t} for f, t in v]}
                                for k, v in (items or {}).items()]}
     kb = lambda o: (gib or {}).get(o, 100) << 20  # 100 GiB disks unless gib says other
@@ -943,11 +943,11 @@ o = remove()
 check("remove dry run: plans 1.0 osd.0 -> osd.10, runs nothing", ran == [] and "PGS" in o and "dry run" in o)
 fake([before, before, after])     # plan, the read before --apply, after the reweight
 o = remove("--apply", "--yes")
-check("remove --apply: norebalance+norecover, weight 0, 1.0 pinned to its target, 1.1 pinned back, flags unset",
-      ran[:3] == [["ceph", "osd", "set", "norebalance"], ["ceph", "osd", "set", "norecover"],
+check("remove --apply: the 3 flags, weight 0, 1.0 pinned to its target, 1.1 pinned back, flags unset",
+      ran[:4] == [["ceph", "osd", "set", "nobackfill"], ["ceph", "osd", "set", "norebalance"], ["ceph", "osd", "set", "norecover"],
                   ["ceph", "osd", "crush", "reweight", "osd.0", "0"]]
-      and sorted(ran[3:5]) == [["ceph", "osd", "pg-upmap-items", "1.0", "1", "10"], ["ceph", "osd", "pg-upmap-items", "1.1", "11", "10"]]
-      and ran[5:] == [["ceph", "osd", "unset", "norebalance"], ["ceph", "osd", "unset", "norecover"]])
+      and sorted(ran[4:6]) == [["ceph", "osd", "pg-upmap-items", "1.0", "1", "10"], ["ceph", "osd", "pg-upmap-items", "1.1", "11", "10"]]
+      and ran[6:] == [["ceph", "osd", "unset", "nobackfill"], ["ceph", "osd", "unset", "norebalance"], ["ceph", "osd", "unset", "norecover"]])
 undo = sorted(glob.glob(os.path.join(tempfile.gettempdir(), bg.NAME + "-undo-remove-*.sh")))
 check("remove: undo file sets the weight back first, then the old pairs",
       undo and open(undo[-1]).read().splitlines()[0].startswith("ceph osd crush reweight osd.0 "))
@@ -1045,8 +1045,8 @@ check("remove --step 0: both OSDs at once, no 'default' note", "crush weight 0 f
 remove2("0,3", "--to", "10", "--apply", "--yes")
 rw, pins, unset = idx(RW), idx(PIN), idx(UNSET)
 check("remove --apply: flags set once, osd.0 then osd.3, then the pins (1.2 to its target 10), then the flags unset",
-      len(rw) == 2 and len(unset) == 2 and rw[1] < min(pins) and max(pins) < min(unset)
-      and ["ceph", "osd", "pg-upmap-items", "1.2", "2", "10"] in ran and len(idx(lambda x: x[:3] == ["ceph", "osd", "set"])) == 2)
+      len(rw) == 2 and len(unset) == 3 and rw[1] < min(pins) and max(pins) < min(unset)
+      and ["ceph", "osd", "pg-upmap-items", "1.2", "2", "10"] in ran and len(idx(lambda x: x[:3] == ["ceph", "osd", "set"])) == 3)
 BUSY, bg.busy_pgs = bg.busy_pgs, lambda *a: 1     # a PG keeps peering: stop after osd.0, pin it, unset
 o = remove2("0,3", "--to", "10", "--apply", "--yes")
 bg.busy_pgs = BUSY
@@ -1100,7 +1100,7 @@ check("remove: the state file has the plan, the old up sets and the weights",
       and json.load(open(state_file))["zero"] == [0])
 def flags_set(f=True):
     real = bg.ceph
-    bg.ceph = lambda *a: {**real(*a), "flags": "norebalance,norecover"} if a[:2] == ("osd", "dump") and f else real(*a)
+    bg.ceph = lambda *a: {**real(*a), "flags": "nobackfill,norebalance,norecover"} if a[:2] == ("osd", "dump") and f else real(*a)
     return real
 zero0 = copy.deepcopy(TREE)
 next(n for n in zero0["nodes"] if n["id"] == 0)["crush_weight"] = 0
@@ -1125,7 +1125,7 @@ def resume(*a, flags=True, **kw):
 o = resume("--apply")
 check("remove rerun after a stop with k: finds the file, pins osd.0's PG to its target, unsets the flags, asks osd.3 again",
       "found an unfinished remove" in o and ["ceph", "osd", "pg-upmap-items", "1.0", "1", "10"] in ran
-      and [r[3] for r in ran if UNSET(r)] == ["norebalance", "norecover"] and not idx(RW) and "not reweighted: osd.3" in o
+      and [r[3] for r in ran if UNSET(r)] == ["nobackfill", "norebalance", "norecover"] and not idx(RW) and "not reweighted: osd.3" in o
       and not states())
 check("remove rerun: the prompt says how many PGs differ from the snapshot", "differ from the snapshot of the first run" in o)
 clear_states()
@@ -1152,7 +1152,7 @@ with contextlib.redirect_stdout(io.StringIO()) as out:
     bg.main()
 bg.ceph = real
 check("remove rerun: a host with an OSD removed before (weight 0, not in the file) still resumes",
-      "found an unfinished remove" in out.getvalue() and [r[3] for r in ran if UNSET(r)] == ["norebalance", "norecover"])
+      "found an unfinished remove" in out.getvalue() and [r[3] for r in ran if UNSET(r)] == ["nobackfill", "norebalance", "norecover"])
 clear_states()
 interrupt_once("k")
 remove2("0,3", "--to", "10", "--apply", "--yes", "--step-sleep", "5")
@@ -1188,13 +1188,66 @@ clear_states()
 interrupt_once("c")
 o = remove2("0,3", "--to", "10", "--apply", "--yes", "--step-sleep", "5")
 check("remove: Ctrl-C, answer c: goes on, both OSDs reweighted, pins, flags unset, state file removed",
-      len(idx(RW)) == 2 and idx(PIN) and len(idx(UNSET)) == 2 and not states() and "EXIT" not in o)
+      len(idx(RW)) == 2 and idx(PIN) and len(idx(UNSET)) == 3 and not states() and "EXIT" not in o)
 clear_states()
 interrupt_once("s")
 o = remove2("0,3", "--to", "10", "--apply", "--yes", "--step-sleep", "5")
 check("remove: Ctrl-C, answer s: osd.0 pinned, flags unset, state file removed, exit",
-      len(idx(RW)) == 1 and idx(PIN) and len(idx(UNSET)) == 2 and not states() and "EXIT stopped: interrupted" in o)
+      len(idx(RW)) == 1 and idx(PIN) and len(idx(UNSET)) == 3 and not states() and "EXIT stopped: interrupted" in o)
 bg.time.sleep = lambda s: None
+# 46a. remove of an OSD that died and is out, but still has weight, in the middle of a backfill. 1.0 lost its copy on
+# osd.0 and rebuilds on osd.1; 1.1 moves 12 -> 10. Weight 0 lowers the weight of h0: CRUSH then moves both; pin both back.
+UND = "active+undersized+degraded+remapped+backfilling"
+dead1 = [pg("1.0", [1, 2, 4], [2, 4], UND), pg("1.1", [6, 8, 10], [6, 8, 12], "active+remapped+backfilling")]
+dead2 = [pg("1.0", [14, 2, 4], [2, 4], UND), pg("1.1", [6, 8, 11], [6, 8, 12], "active+remapped+backfill_wait")]
+def dead(*a, reads=None, **kw):
+    global ran
+    ran = []
+    fake(reads or [dead1, dead1, dead2], **{"down": (0,), "out": (0,), **kw})
+    bg.run_cmd = lambda c: (ran.append(c), (True, ""))[1]
+    sys.argv = ["x", "remove", *a]
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        try:
+            bg.main()
+        except SystemExit as e:
+            print(f"EXIT {e}")
+    return out.getvalue()
+clear_states()
+o = dead("0")
+check("remove dead OSD, dry run: says it is out with weight, that no PG gets a new target, no zap, runs nothing",
+      ran == [] and "osd.0: out, but it still has crush weight" in o and "dry run" in o and "--zap" not in o
+      and "ceph osd purge 0" in o and "EXIT" not in o)
+o = dead("0", "--apply", "--yes")
+check("remove dead OSD --apply: flags (nobackfill too), weight 0, the rebuild and the running move keep their targets, unset",
+      [r[3] for r in ran[:3]] == ["nobackfill", "norebalance", "norecover"] and ran[3][-2:] == ["osd.0", "0"]
+      and sorted(ran[4:6]) == [["ceph", "osd", "pg-upmap-items", "1.0", "14", "1"], ["ceph", "osd", "pg-upmap-items", "1.1", "11", "10"]]
+      and len(ran) == 9 and all(map(UNSET, ran[6:])) and "ceph osd purge 0" in o and "--zap" not in o and "EXIT" not in o)
+o = dead("0", "--apply", "--yes", reads=[dead1 + [pg("1.2", [1, 2, 6], [2], "undersized+degraded+peered")]])
+check("remove dead OSD: a PG that is not active stops it", "EXIT stopped: 1 PG" in o and "--force" in o and ran == [])
+o = dead("0", "--apply", "--yes", out=())
+check("remove: down but still in stops, names ceph osd out", "ceph osd out 0" in o and "EXIT" in o and ran == [])
+o = dead("0", "--apply", "--yes", down=())
+check("remove: out but up (still weight) works like a dead one", len(idx(RW)) == 1 and len(idx(PIN)) == 2 and "EXIT" not in o)
+real_state, n_reads = bg.State, []
+class Flap(real_state):                        # the OSD boots between the plan and --apply: Ceph marks it in again
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        n_reads.append(1)
+        if len(n_reads) > 1:
+            self.out, self.marked_out = set(), set()
+bg.State = Flap
+o = dead("0", "--apply", "--yes")
+bg.State = real_state
+check("remove dead OSD: it came back in after the plan: nothing changed", "nothing changed" in o and "EXIT" in o and ran == [])
+clean0 = [pg("1.0", [1, 2, 4]), pg("1.1", [6, 8, 10])]    # host h0 with osd.0 dead (rebuilt already) and osd.1 alive
+clean1 = [pg("1.0", [14, 2, 4], [1, 2, 4], "active+remapped+backfill_wait"), pg("1.1", [6, 8, 11], [6, 8, 10], "active+remapped+backfill_wait")]
+o = dead("0,1", "--to", "12", "--apply", "--yes", reads=[clean0, clean0, clean1])
+check("remove a host with a dead and a live OSD: both get weight 0, the live one's PG goes to its target, the other PG stays",
+      [ran[i][-2] for i in idx(RW)] == ["osd.0", "osd.1"] and ["ceph", "osd", "pg-upmap-items", "1.0", "14", "12"] in ran
+      and ["ceph", "osd", "pg-upmap-items", "1.1", "11", "10"] in ran and "ceph osd purge 0" in o and "ceph orch osd rm 1 --zap" in o)
+o = dead("0,1", "--to", "12", reads=[dead1])
+check("remove a host with a live OSD while PGs are degraded: still stops without --force", "EXIT stopped: 1 PG" in o)
+clear_states()
 # 46b. a ceph child killed by the Ctrl-C of the terminal (return code -2) counts as Ctrl-C for the script
 import signal
 bg.subprocess = SimpleNamespace(run=lambda *a, **k: SimpleNamespace(returncode=-signal.SIGINT, stdout="", stderr=""),
@@ -1228,9 +1281,9 @@ def pin_interrupt(choice):
     return cmd
 clear_states()
 o = remove2("0,3", "--to", "10", "--apply", "--yes", "--concurrency", "1", cmd=pin_interrupt("c"))
-check("remove: Ctrl-C while pinning, c: pins go on, flags unset", idx(PIN) and len(idx(UNSET)) == 2 and "EXIT" not in o)
+check("remove: Ctrl-C while pinning, c: pins go on, flags unset", idx(PIN) and len(idx(UNSET)) == 3 and "EXIT" not in o)
 o = remove2("0,3", "--to", "10", "--apply", "--yes", "--concurrency", "1", cmd=pin_interrupt("s"))
-check("remove: Ctrl-C while pinning, s: no more pins, flags unset", not idx(PIN) and len(idx(UNSET)) == 2)
+check("remove: Ctrl-C while pinning, s: no more pins, flags unset", not idx(PIN) and len(idx(UNSET)) == 3)
 clear_states()
 o = remove2("0,3", "--to", "10", "--apply", "--yes", "--concurrency", "1", cmd=pin_interrupt("k"))
 check("remove: Ctrl-C while pinning, k: flags NOT unset, state file kept, exit", not idx(UNSET) and len(states()) == 1 and "EXIT 1" in o)
