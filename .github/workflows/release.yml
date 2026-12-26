@@ -14,6 +14,15 @@ jobs:
       - run: for t in tests/test_*.py; do python -B "$t" || exit 1; done
       - name: tag matches __version__
         run: test "${GITHUB_REF_NAME#v}" = "$(PYTHONPATH=src python -c 'import ceph_upmapper; print(ceph_upmapper.__version__)')"
+      - name: release notes = the CHANGELOG section of this tag (GitHub keeps line breaks, so join wrapped lines)
+        run: |
+          awk -v v="${GITHUB_REF_NAME#v}" '
+            /^## / {p = ($2 == v); next}
+            !p {next}
+            /^$/ || /^ *- / {printf "\n%s", $0; new = /^$/; next}
+            {sub(/^ +/, ""); printf "%s%s", new ? "\n" : " ", $0; new = 0}
+          ' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md" || { echo "CHANGELOG.md has no section for $GITHUB_REF_NAME"; exit 1; }
       - name: README links point to this tag (PyPI cannot show relative links)
         run: |
           python - <<'EOF'
@@ -26,7 +35,7 @@ jobs:
           EOF
       - run: ./build.sh && pip install build && python -m build --outdir pypi
       - name: GitHub release with the single file (first, so a PyPI failure does not block it; a re-run skips it)
-        run: gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" dist/ceph-upmapper --title "$GITHUB_REF_NAME" --notes "See CHANGELOG.md"
+        run: gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" dist/ceph-upmapper --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
         env: {GH_TOKEN: "${{ github.token }}"}
       - uses: pypa/gh-action-pypi-publish@release/v1
         with: {packages-dir: pypi/}

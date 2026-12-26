@@ -41,8 +41,6 @@ disagree, `-h` is right (it comes from the code); please open an issue.
 - Pools whose CRUSH rule has more than one choose or take step: the tool does not change them.
 - Failure-domain changes (for example host to rack): the PGs that break the new rule are skipped, so they still
   move.
-- `balance` on compressed pools: the size of a move ignores compression, so AFTER and the `--max-use` check can
-  be wrong.
 - `recovery-speed` on EC pools with mclock before Ceph 20.2.5: EC recovery reads do not go through mclock
   ([tracker 71655](https://tracker.ceph.com/issues/71655)), so a "slow" profile cannot slow them. Use wpq there.
 - On mclock, a "slow" profile such as `high_client_ops` gives recovery a smaller share. It is not a hard limit like

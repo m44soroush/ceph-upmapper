@@ -2,6 +2,7 @@
 """Random clusters for `ceph-upmapper balance`: plan, put the moves into the fake cluster (some finish, some keep
 running), plan again, and check the invariants every round. Run: python3 tests/test_balance.py [seed ...]"""
 import importlib.util, math, os, random, sys, time
+from collections import Counter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "src"))
@@ -42,8 +43,9 @@ class Sim:
                 assert bg.apply_items(raw, pairs) == up
                 avg = share * fill / (n * width)
                 self.bytes[pg] = avg * (rnd.uniform(0.85, 1.15) if pool == 1 else rnd.uniform(0.3, 1.7)) * (4 if pool == 1 else 1)
-                self.pgs[pg] = dict(pgid=pg, up=up, acting=list(up), acting_primary=up[0], state="active+clean",
+                self.pgs[pg] = dict(pgid=pg, up=up, acting=list(up), acting_primary=up[0], up_primary=up[0], state="active+clean",
                                     stat_sum={"num_bytes": self.bytes[pg]})
+        self.copied = 0                             # share of every running move that is on its target already
         self.base = {x: 0.005 * self.size[x] for x in osds}  # bluestore overhead that never moves
 
     def pick(self, osds):
@@ -56,8 +58,15 @@ class Sim:
             out.append(x); hosts.add(self.host[x])
         return out
 
-    def chunk(self, pg):
-        return self.bytes[pg] / (4 if pg.startswith("1.") else 1)
+    def chunk(self, pg):                            # real bytes of a shard: on disk the EC pool takes 10% over its PG stats
+        return self.bytes[pg] / 4 * 1.10 if pg.startswith("1.") else self.bytes[pg]
+
+    def half(self):                                 # {(pool, osd): bytes} the running moves copied so far
+        u = Counter()
+        for pg, p in self.pgs.items():
+            for x in set(p["up"]) - set(p["acting"]):
+                u[bg.pool_of(pg), x] += self.chunk(pg) * self.copied
+        return u
 
     def used(self, by="acting"):
         u = dict(self.base)
@@ -83,11 +92,19 @@ class Sim:
                         "crush_weight": self.size[x] / TIB} for x in self.host]}
         if a == "osd crush rule dump":
             return [{"rule_id": 0, "steps": [{"op": "take", "item_name": "default"}, {"op": "chooseleaf_indep", "type": "host"}, {"op": "emit"}]}]
-        if a.startswith("pg dump"):
+        if a.startswith("pg dump pgs"):
             return {"pg_stats": [dict(p) for p in self.pgs.values()]}
         if a == "osd df":
             u = self.used()
+            for x, v in self.half().items():
+                u[x[1]] += v
             return {"nodes": [{"id": x, "kb": self.size[x] / 1024, "kb_used": u[x] / 1024} for x in self.host]}
+        if a == "pg dump osds":
+            u = self.half()
+            for pg, p in self.pgs.items():
+                for x in p["acting"]:
+                    u[bg.pool_of(pg), x] += self.chunk(pg)
+            return {"pool_statfs": [{"poolid": i, "osd": x, "allocated": v} for (i, x), v in u.items()]}
         if a == "balancer status":
             return {"active": False, "mode": "upmap"}
         if a == "osd erasure-code-profile get ec42":
@@ -98,7 +115,7 @@ class Sim:
         p = self.pgs[m["pg"]]
         self.items[m["pg"]] = m["new"]
         p["acting"], p["up"] = list(p["up"]), bg.apply_items(self.raw[m["pg"]], m["new"])
-        p["state"] = "active+remapped+backfill_wait"
+        p["state"], p["up_primary"] = "active+remapped+backfill_wait", p["up"][0]
 
     def finish(self, share):                        # some running moves end: acting = up, data moved
         for p in self.pgs.values():
@@ -171,6 +188,37 @@ def run(seed, rounds=400):
                 sd=(b0[4], math.sqrt(sum((v - mean) ** 2 for v in pct.values()) / len(pct))),
                 moved=moved, excess=excess, deficit=deficit, left=len(out), fails=fails)
 
+def uneven(sim):
+    """how far the primaries are from the fair share (PGs / copies): sum of squares over every pool and OSD"""
+    x = Counter()
+    for pg, p in sim.pgs.items():
+        x[pg[0], p["up_primary"]] += 1
+        for o in p["up"]:
+            x[pg[0], o] -= 1 / len(p["up"])
+    return sum(v * v for v in x.values())
+
+def fill_new_hosts(seed):
+    """One plan with no limits on a cluster with empty hosts, all moves done: (moves, the worst gap in %USE points
+    between the real %USE of an OSD and the plan's AFTER, the worst gap of a new plan made while the moves run,
+    uneven primaries before and after), or None without one."""
+    sim = Sim(seed)
+    if not sim.new:
+        return None
+    bg.ceph, pri = sim.ceph, uneven(sim)
+    r = bg.balance_plan(bg.State(full=True), set(sim.host),
+                        **dict(PLAN, max_moves=None, max_out=math.inf, max_in=math.inf, per_target=math.inf))
+    for m in r.moves:
+        sim.move(m)
+    used = sim.used("up")
+    gap = lambda r: max(abs(100 * used[x] / sim.size[x] - after) for x, after in r.after.items())
+    run = 0
+    for sim.copied in (0.5, 0.95):
+        for pg, p in sim.pgs.items():
+            n = len(set(p["up"]) - set(p["acting"]))
+            p["stat_sum"].update(num_objects=1000, num_objects_misplaced=round(1000 * (1 - sim.copied)) * n)
+        run = max(run, gap(bg.balance_plan(bg.State(full=True), set(sim.host), **dict(PLAN, max_moves=0))))
+    return len(r.moves), gap(r), run, pri, uneven(sim)
+
 if __name__ == "__main__":
     seeds = [int(s) for s in sys.argv[1:]] or SEEDS
     print(f"{'seed':>4} {'hosts':>5} {'new':>3} {'OSDs':>4} {'PGs':>5} {'rounds':>6} {'moves':>5} {'max dev %':>13} "
@@ -188,4 +236,18 @@ if __name__ == "__main__":
             print("     FAIL " + f)
         bad += bool(x["fails"])
     print("ratio = moved / max(bytes above mean+band, bytes missing below mean-band), both at the start")
+    pri = [0, 0]
+    for seed in seeds:
+        x = fill_new_hosts(seed)
+        if x:
+            pri = [pri[0] + x[3], pri[1] + x[4]]
+            ok = x[1] <= 0.2 and x[2] <= 0.2
+            print(f"{'ok  ' if ok else 'FAIL'} seed {seed}: empty host filled by one plan of {x[0]} moves, real %USE at most "
+                  f"{x[1]:.2f} points from AFTER, {x[2]:.2f} for a plan made while the moves run", flush=True)
+            bad += not ok
+    if pri[0]:                                      # 1.01 when balance does not look at primaries
+        ok = pri[1] <= 0.7 * pri[0]
+        print(f"{'ok  ' if ok else 'FAIL'} primaries: distance from the fair share after / before these plans "
+              f"{pri[1] / pri[0]:.2f} (at most 0.70)")
+        bad += not ok
     sys.exit(1 if bad else 0)

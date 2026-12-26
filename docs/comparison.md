@@ -13,6 +13,7 @@ Good tools already exist for upmap work. ceph-upmapper does not replace them; us
 | Undo a CRUSH change | partly: `snapshot`/`restore` | partly: export/import | no | partly | no |
 | Balance by bytes | yes (simple) | no | yes: its main job | no | no |
 | Balance by PG count | no | partly | partly | no | yes |
+| Balance primaries | partly: `balance` picks the better of equal moves | no | no | no | replicated pools only, Ceph 19+ |
 | Throttle by backfill reservations | no: batches and limits | yes | no | no | no |
 | Rules with many steps | no: refused | not checked | yes | partly | yes |
 | Applies its own commands | yes, checks after | yes | no: prints them | no: prints them | yes, by itself |

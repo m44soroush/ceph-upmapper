@@ -71,7 +71,7 @@ ceph-upmapper recovery-speed slow --device-class hdd --apply  # slow down recove
 | [`recovery-status`](docs/recovery-status.md) | every moving PG: progress, slots, waits, %USE after, time left (read-only) |
 | [`remove`](docs/remove.md) | empty OSDs or hosts for good; each PG moves once; safe Ctrl-C and resume |
 | [`drain`](docs/drain.md) | move clean PGs off full OSDs, or off a host |
-| [`balance`](docs/balance.md) | even out the %USE of a device class |
+| [`balance`](docs/balance.md) | even out the %USE of a device class, and its primaries with no extra data moved |
 | [`balance-degraded`](docs/balance-degraded.md) | spread the rebuilds of missing copies |
 | [`recovery-speed`](docs/recovery-speed.md) | show, set or reset the recovery speed per OSD, for wpq and mclock |
 | [`cancel-backfill`, `keep`](docs/cancel-backfill-and-keep.md) | stop the moves you do not want now |

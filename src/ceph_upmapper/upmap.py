@@ -58,6 +58,7 @@ notes:
 Evens out the real %USE (Ceph's balancer evens out PG counts). Running moves count as done. It moves clean PG
 shards off the fullest OSD above the root mean + --band, each to the target where it helps most; no target goes
 above mean + band, no source below mean - band. Old PGs being deleted count as freed.
+Of moves that help %USE equally, it takes the one that also evens the primaries. It never moves data only for that.
 It stops while PGs are degraded or not active, or a pool's pg_num changes (--force to run anyway).
 It does not run while the mgr balancer is on in upmap mode.
 """,
@@ -130,7 +131,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from itertools import zip_longest
 from types import SimpleNamespace
-from .common import ALIAS, NONE, loads, resolve
+from .common import ALIAS, NONE, loads, on_disk, resolve
 
 WORKERS = 5                                      # parallel ceph commands, --concurrency (pgremapper: 5)
 BATCH = 50                                       # commands per batch, --batch; peering ends before the next
@@ -180,10 +181,10 @@ class State:
     def __init__(self, full=False, df=False):
         progress("# reading the cluster (osd dump, osd tree, pg dump ...)")
         calls = [("osd", "dump"), ("osd", "tree"), ("osd", "crush", "rule", "dump"),
-                 ("pg", "dump", "pgs" if full else "pgs_brief")] + ([("osd", "df")] if df else [])
+                 ("pg", "dump", "pgs" if full else "pgs_brief")] + ([("osd", "df"), ("pg", "dump", "osds")] if df else [])
         with ThreadPoolExecutor(len(calls)) as ex:      # the mon calls overlap; the mgr runs pg dump and osd df one at a time
             dump, tree, rules, pgs, *more = (f.result() for f in [ex.submit(ceph, *a) for a in calls])
-        self.df_json = more[0] if more else None
+        self.df_json, self.disk_json = more or (None, None)
         progress()
         self.pgs = pgs["pg_stats"] if isinstance(pgs, dict) else pgs
         self.nodes = {n["id"]: n for n in tree["nodes"]}
@@ -713,13 +714,15 @@ def tier_class(st, tier):
     return cls
 
 def load(st, pool=None, tier_osds=None, keep_small=False):
-    """osd df, shard size, running moves (count and bytes per OSD), busy primaries, clean PGs.
+    """osd df, shard size (on disk, by pg dump osds), running moves (count and bytes per OSD), busy primaries, clean PGs.
     keep_small (drain --from OSD, all of it): also empty and tiny PGs (RGW index/log keep their data in omap)."""
     df = {n["id"]: n for n in (st.df_json or ceph("osd", "df"))["nodes"]}
     k = {name: int(ceph("osd", "erasure-code-profile", "get", name)["k"])
          for name in {p["erasure_code_profile"] for p in st.pools.values() if p.get("type") == 3}}
     div = {i: k[p["erasure_code_profile"]] if p.get("type") == 3 else 1 for i, p in st.pools.items()}
-    chunk = lambda p: (p["stat_sum"]["num_bytes"] + p["stat_sum"].get("num_omap_bytes", 0)) / div[pool_of(p["pgid"])]
+    ratio = on_disk(st.disk_json or ceph("pg", "dump", "osds"), st.pgs, div)   # omap is not in "allocated": not scaled
+    chunk = lambda p: (p["stat_sum"]["num_bytes"] * ratio.get(pool_of(p["pgid"]), 1)
+                       + p["stat_sum"].get("num_omap_bytes", 0)) / div[pool_of(p["pgid"])]
 
     def todo(p, n):                              # share of a moving PG not copied yet: kb_used of its targets holds the rest
         s, pl = p["stat_sum"], st.pools[pool_of(p["pgid"])]
@@ -1448,9 +1451,9 @@ def finish(args, moves, warn, srcs, tgts, notes={}, st=None, plan_only=False):
     bad = [m["pg"] for m in ok if not same_up(st, m["pg"], up.get(m["pg"]), m["want"])]
     print(c("33" if bad else "32", f"# {len(ok) - len(bad)} of {plural(len(ok), 'PG')} have the planned up set" + (": wrong " + " ".join(bad) if bad else "")))
 
-TIE = 0.05    # balance: moves within 5% of the best gain count as equal; then fewer pairs, free slot
+TIE = 0.05    # balance: moves within 5% of the best gain count as equal; then fewer pairs, free slot, even primaries
 
-def balance_plan(st, tier_osds, *, targets=None, band=2, max_moves=None, usage_ge=None, max_out=3, max_in=8,
+def balance_plan(st, tier_osds, *, targets=None, band=1, max_moves=None, usage_ge=None, max_out=3, max_in=8,
                  per_target=2, max_use=85, pool=None, budget=math.inf):
     """Greedy on the projected %USE (running moves count as done): move one clean shard at a time off the
     fullest OSD above mean+band (onto the emptiest below mean-band when none is above), the move that
@@ -1494,6 +1497,19 @@ def balance_plan(st, tier_osds, *, targets=None, band=2, max_moves=None, usage_g
         if k not in dm_memo:
             dm_memo[k] = drain_move(st, p, s, t)
         return dm_memo[k]
+    extra = Counter()                            # {(pool, osd): primaries above its fair share, PGs / copies}
+    for p in st.pgs:
+        extra[pool_of(p["pgid"]), p["up_primary"]] += 1
+        up = [o for o in p["up"] if o != NONE]
+        for o in up:
+            extra[pool_of(p["pgid"]), o] -= 1 / len(up)
+    carry = lambda p, s: (p["up_primary"] == s) - 1 / len(p["up"])     # what the shard on s takes along to its target
+    def evens(p, s, t):                          # how much the move lowers the sum of extra^2
+        pl, c = pool_of(p["pgid"]), carry(p, s)
+        return 2 * c * (extra[pl, s] - extra[pl, t] - c)
+    def rank(m):
+        slot_state, load = slot_rank(slots, planned, busy, m[1]["acting_primary"])
+        return len(m[5]) - len(st.items.get(m[1]["pgid"], [])), slot_state, -evens(*m[1:4]), load, -m[0]
     shown = 0.0
     while max_moves is None or len(moves) < max_moves:
         if osds and time.monotonic() - shown > 0.5:   # a long plan (no --max-moves) shows where it is
@@ -1550,9 +1566,9 @@ def balance_plan(st, tier_osds, *, targets=None, band=2, max_moves=None, usage_g
         ask = {m[1]["acting_primary"] for m in best} - asked
         if ask:
             slots.update(pri_slots(ask)); asked |= ask
-        gain, p, s, t, b, pairs, want = min(best, key=lambda m: (len(m[5]) - len(st.items.get(m[1]["pgid"], [])),
-                                            slot_rank(slots, planned, busy, m[1]["acting_primary"]), -m[0]))
+        gain, p, s, t, b, pairs, want = min(best, key=rank)
         used[s] -= b; used[t] += b
+        extra[pool_of(p["pgid"]), s] -= carry(p, s); extra[pool_of(p["pgid"]), t] += carry(p, s)
         moves.append(new_move(st, p, s, t, b, pairs, want, slots, planned, busy, su=pct(s), tu=tpct(t)))
         done.add(p["pgid"]); new_out[s] += 1; new_in[t] += 1; budget -= objs(p)
     progress()
@@ -1815,8 +1831,8 @@ def main(argv=None):
     helptext = "even out the %%USE of a device class: move clean PG shards off the fullest"
     p = sub.add_parser("balance", help=helptext, description=helptext % (), epilog=NOTES["balance"], formatter_class=fmt)
     p.add_argument("--device-class", "--tier", dest="tier", metavar="CLASS", required=True, help="the OSDs to even out and the PGs to move")
-    p.add_argument("--band", type=count(float), default=2, metavar="PCT",
-                   help="goal: every OSD within the mean of its CRUSH root +- PCT %%USE (default 2)")
+    p.add_argument("--band", type=count(float), default=1, metavar="PCT",
+                   help="goal: every OSD within the mean of its CRUSH root +- PCT %%USE (default 1)")
     p.add_argument("--max-moves", type=count(int), metavar="N", help="max new moves in this run (default no limit)")
     p.add_argument("--to", metavar="OSDS", help=f"only these targets (default: every OSD of the device class): {to}")
     p.add_argument("--to-host-ids", metavar="IDS", help=f"the same, by host number: {hostids}")
