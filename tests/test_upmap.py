@@ -1224,6 +1224,59 @@ check("remove dead OSD --apply: flags (nobackfill too), weight 0, the rebuild an
       and len(ran) == 9 and all(map(UNSET, ran[6:])) and "ceph osd purge 0" in o and "--zap" not in o and "EXIT" not in o)
 o = dead("0", "--apply", "--yes", reads=[dead1 + [pg("1.2", [1, 2, 6], [2], "undersized+degraded+peered")]])
 check("remove dead OSD: a PG that is not active stops it", "EXIT stopped: 1 PG" in o and "--force" in o and ran == [])
+o = dead("0", "--apply", "--yes", reads=[dead1, dead1, dead2[:1] + [pg("1.1", [6, 8, 12])]])
+check("remove dead OSD: a move that CRUSH takes back (up = acting, clean) is pinned to its target again",
+      ["ceph", "osd", "pg-upmap-items", "1.1", "12", "10"] in ran)
+o = dead("0", "--apply", "--yes", reads=[dead1] * 6 + [dead2])     # the PG stats come late: the old up sets for a while
+check("remove dead OSD: nothing changed after the reweight yet: it waits longer, then pins", len(idx(PIN)) == 2)
+o = dead("0", "--apply", "--yes", reads=[dead1])
+check("remove dead OSD: CRUSH moves nothing at all: it ends without pins, flags unset", not idx(PIN) and len(idx(UNSET)) == 3 and "stopped" not in o)
+hole = dead1 + [pg("1.3", [3, 5], state="active+undersized+degraded")]   # another OSD is down but in: up misses it
+o = dead("0", reads=[hole])
+check("remove dead OSD, dry run: says how many PGs it cannot pin", "# 1 PG cannot be pinned" in o and "EXIT" not in o)
+check("remove dead OSD, dry run: no such line when all can be pinned", "cannot be pinned (another OSD" not in dead("0"))
+stale = [pg("1.0", [0, 2, 4], state="stale+active+clean"), pg("1.1", [6, 8, 10])]
+o = dead("0", reads=[stale])
+check("remove dead OSD that an old PG still lists: says to wait or --force", "EXIT osd.0 is out, but 1 PG still" in o and "--force" in o)
+o = dead("0", "--force", "--apply", "--yes", reads=[stale])
+check("remove dead OSD that an old PG still lists, --force: runs", len(idx(RW)) == 1 and len(idx(UNSET)) == 3)
+interrupt_once("k")
+def first_wait(x):                             # Ctrl-C while it waits for the new map
+    bg.time.sleep = lambda s: None
+    raise KeyboardInterrupt
+bg.time.sleep = first_wait
+bg.busy_pgs, BUSY = (lambda *a: 1), bg.busy_pgs
+o = dead("0", "--apply", "--yes")
+bg.busy_pgs = BUSY
+check("remove dead OSD: Ctrl-C, k: state file kept", len(states()) == 1 and not idx(UNSET))
+def rerun_dead(w):
+    for f in states():
+        d = json.load(open(f)); d["time"] = bg.time.time() - 60; json.dump(d, open(f, "w"))
+    t = copy.deepcopy(TREE)
+    next(n for n in t["nodes"] if n["id"] == 0)["crush_weight"] = w
+    global ran
+    ran = []
+    fake([dead2], down=(0,), out=(0,), tree=t)
+    real = flags_set()
+    bg.run_cmd = lambda c: (ran.append(c), (True, ""))[1]
+    sys.argv = ["x", "remove", "0", "--apply"]
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        try:
+            bg.main()
+        except SystemExit as e:
+            print(f"EXIT {e}")
+    bg.ceph = real
+    return out.getvalue()
+kept = {f: open(f).read() for f in states()}
+o = rerun_dead(1)
+check("remove dead OSD rerun after its weight was put back: not resumed, it takes the weight away again",
+      "not resumed: osd.0 has weight again" in o and len(idx(RW)) == 1)
+for f, x in kept.items():
+    open(f, "w").write(x)
+o = rerun_dead(0)
+check("remove dead OSD rerun: resumes, pins both, unsets the flags, purge text",
+      "found an unfinished remove" in o and not idx(RW) and len(idx(PIN)) == 2 and len(idx(UNSET)) == 3 and "ceph osd purge 0" in o)
+clear_states()
 o = dead("0", "--apply", "--yes", out=())
 check("remove: down but still in stops, names ceph osd out", "ceph osd out 0" in o and "EXIT" in o and ran == [])
 o = dead("0", "--apply", "--yes", down=())

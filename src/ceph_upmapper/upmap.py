@@ -92,11 +92,11 @@ PG is peering and stops on new slow ops), pins every PG back to where it was or 
 and unsets the flags. Ctrl-C asks: c = go on, s = stop (pin first, unset the flags),
 k = stop now and keep the flags. After k or kill -9 run the same command again, on the same host (the state file is
 in the temp folder): it pins and unsets the flags. An error also pins first. The dry run shows each step and how long the flags
-stay set. Only the planned PGs move, once (empty PGs may go where CRUSH puts them).
+stay set. Only the planned PGs move, once (a PG that cannot be pinned goes where CRUSH puts it; the end report shows it).
 The undo file sets the weight and the old pairs back. An OSD at weight 0 that no PG maps to (removed before) is
 skipped; one that PGs still map to stops it, and so do degraded PGs, PGs with no target and pg_num changes (--force).
 An OSD that is out but still has weight (a dead disk): it has no PG to move, and its rebuilds and every other running
-move keep their targets. Degraded PGs are fine then, but a PG that is not active stops it (--force).
+move keep their targets if a pin can do it. Degraded PGs are fine then, but a PG that is not active stops it (--force).
 It does not run while the mgr balancer is on in upmap mode: it can change the pins later.
 """,
     "cancel-backfill": f"""examples:
@@ -382,8 +382,10 @@ def wanted(st, mode, arg, pool, tier=None, skip_backfilling=False):
             back = [m for m in diff(st, pg, snap.get(pg, up), up) if NONE in m or st.usable(m[0])]
             if not back:
                 continue
-            if not diff(st, pg, act, up) and not {"degraded", "recovering", "recovery_wait"} & set(p["state"].split("+")):
-                # the new move already finished (log-based recovery has acting = up while it still copies)
+            if not isinstance(arg, dict) and not diff(st, pg, act, up) \
+                    and not {"degraded", "recovering", "recovery_wait"} & set(p["state"].split("+")):
+                # the new move already finished (log-based recovery has acting = up while it still copies). Not for
+                # remove (a dict): its flags let no move finish, so there CRUSH took a running move back
                 yield pg, up, None
                 continue
             want = swap(up, back)
@@ -1022,7 +1024,7 @@ def do_remove(args):
             sys.exit(f"osd.{o} is down but still in: run `ceph osd out {o}`, wait until no PG is peering, then run remove again")
     # out, but it still has weight (a dead disk): no PG to move, but its purge would lower the host weight and move others
     mapped = {o for p in st.pgs for o in p["up"]}
-    gone = [o for o in srcs if o in st.marked_out and st.weight(o) > 0 and o not in mapped]
+    gone = [o for o in srcs if o in st.marked_out and st.weight(o) > 0 and (args.force or o not in mapped)]
     # an OSD of the host removed before: weight 0 and in no up set; its old copies (acting) move off by themselves
     idle = [o for o in srcs if not st.usable(o) and o not in mapped and o not in gone]
     if idle and len(idle) == len(srcs):
@@ -1034,6 +1036,10 @@ def do_remove(args):
         srcs = [o for o in srcs if o not in idle]
     live = [o for o in srcs if o not in gone]
     for o in live:
+        if o in st.marked_out and st.weight(o) > 0:
+            n = sum(o in p["up"] for p in st.pgs)
+            sys.exit(f"osd.{o} is out, but {plural(n, 'PG')} still {'lists' if n == 1 else 'list'} it: wait until no PG is peering "
+                     "and run remove again; --force when the PG is stale and stays so")
         if not st.usable(o):
             sys.exit(f"osd.{o}: down, out or crush weight 0 already; remove must run before ceph orch osd rm or a reweight")
     bad = unhealthy(st) if live else unhealthy(st, BAD[2:])   # only dead OSDs: their PGs are degraded, that is normal
@@ -1058,6 +1064,11 @@ def do_remove(args):
     why = Counter("not active+clean" if not is_clean(p) else "CRUSH rule with more than one choose or take step" for p in st.pgs
                   if set(p["up"]) & set(srcs) and (not is_clean(p) or st.fd.get(pool_of(p["pgid"]), "") is None))
     warn += [f"# {plural(n, 'PG')} on the OSDs not planned ({w}): they go where CRUSH puts them" for w, n in why.items()]
+    if gone or bad:                              # the other PGs: with want = up, command() fails when no pin is possible
+        n = sum(st.command(p["pgid"], p["up"], p["up"])[0] is None for p in st.pgs if not set(p["up"]) & set(srcs))
+        if n:
+            warn.append(f"# {plural(n, 'PG')} cannot be pinned (another OSD is down, or the CRUSH rule is not supported): "
+                        "CRUSH can give them a new target")
     progress()
     if live:
         print(c("1", f"# remove: {plural(len(live), 'OSD')} to empty for good, {plural(len(rows_t), 'target')} used"))
@@ -1065,7 +1076,8 @@ def do_remove(args):
         n = sum(p["up"] != p["acting"] for p in st.pgs)
         print(c("1", f"# {', '.join(f'osd.{o}' for o in gone)}: out, but it still has crush weight, so its purge would move other PGs"))
         print(f"# remove takes the weight away and pins {'the other PGs' if live else 'every PG'} back: "
-              f"no new target, also for the {plural(n, 'PG')} that move or rebuild now")
+              f"no new target, also for the {plural(n, 'PG')} that move or rebuild now\n"
+              "# (only an EC PG whose OSDs would swap places cannot be pinned; the end report shows them)")
     finish(args, moves, warn, rows_s, rows_t, notes, st, plan_only=True)
     names = ", ".join(f"osd.{o}" for o in srcs)
     classes = {st.nodes[o].get("device_class") for o in srcs}
@@ -1128,7 +1140,7 @@ def by_hand(live, gone):
                 f"\n#   any time:         ceph orch osd rm {ids(live)} --zap   (it waits until the OSDs are empty; "
                 "moves no data, so it is fast)")
     if gone:
-        out += (f"\n#   when no PG is degraded: ceph orch osd rm {ids(gone)}   (cephadm; moves no data)"
+        out += (f"\n#   when its PGs are rebuilt or moved: ceph orch osd rm {ids(gone)}   (cephadm; moves no data)"
                 f"\n#     without cephadm: " + "; ".join(f"ceph osd purge {o} --yes-i-really-mean-it" for o in gone))
     return out
 
@@ -1138,7 +1150,7 @@ def run_remove(args, srcs, groups, step_sleep, moves, snap, old_items, weights, 
     slow0 = slow_ops()
     if slow0:
         print(c("33", "# warning: the cluster has slow ops (SLOW_OPS) already; only new ones stop the reweights"))
-    touched, todo, skipped, zero, stop, keep = set(), [], [], list(zero0), "", False
+    touched, todo, skipped, zero, stop, keep, up_now = set(), [], [], list(zero0), "", False, snap
     if groups:                                   # a state file for a rerun after kill -9 (resume_remove reads it)
         save_state(path, srcs, zero, own, snap, moves, old_items, weights)
     try:
@@ -1180,14 +1192,17 @@ def run_remove(args, srcs, groups, step_sleep, moves, snap, old_items, weights, 
                 break
             say("step 2/4: waiting until no PG has them in its up set and none is peering ...")
             t0 = time.time()                     # the new map is in pg dump when no PG has these OSDs in up any more
+            old_up, up_now = up_now, {}          # a dead OSD is in no up set: wait up to 3 x MAP_SETTLE for any change
+            settle = MAP_SETTLE if set(grp) - set(gone) else 3 * MAP_SETTLE
             while True:
                 try:
                     pgs = ceph("pg", "dump", "pgs_brief")      # one call: up sets and states
                     pgs = pgs["pg_stats"] if isinstance(pgs, dict) else pgs
                     n = sum(bool(set(p["up"]) & set(zero)) for p in pgs)
                     busy = busy_pgs(pgs)
+                    up_now = {p["pgid"]: p["up"] for p in pgs}
                     # a fixed minimum: pg dump has no osdmap epoch, and with a drained OSD n is 0 at once
-                    if not n and not busy and time.time() - t0 >= MAP_SETTLE:
+                    if not n and not busy and time.time() - t0 >= (settle if up_now == old_up else MAP_SETTLE):
                         say(f"step 2/4: the new map is in after {time.time() - t0:.0f} s")
                         break
                     if time.time() - t0 > MAP_WAIT:
@@ -1270,10 +1285,10 @@ def run_remove(args, srcs, groups, step_sleep, moves, snap, old_items, weights, 
                     pass
     if keep:
         sys.exit(1)                              # the message above says what to do
-    done = sum("already finished" in x for x in skipped)
-    print(c("33" if todo or len(skipped) > done else "32", f"# {len(touched) - len(todo)} of {plural(len(touched), 'pinned PG')} have the planned up set"
-          + (f", {done} had already moved (left there)" if done else "")
-          + (f", {len(skipped) - done} could not be pinned (they move where CRUSH puts them)" if len(skipped) > done else "")))
+    print(c("33" if todo or skipped else "32", f"# {len(touched) - len(todo)} of {plural(len(touched), 'pinned PG')} have the planned up set"
+          + (f", {len(skipped)} could not be pinned (they move where CRUSH puts them)" if skipped else "")))
+    for s in skipped[:10]:
+        print(c("33", f"#   {s}"))
     if zero and not keep:
         print("# now" + by_hand([o for o in zero if o not in gone], [o for o in zero if o in gone]))
     if (stop or not groups) and len(zero) < len(srcs):
@@ -1321,12 +1336,12 @@ def find_resume(st, srcs):
             if os.stat(path).st_uid != os.getuid():       # only our own files
                 continue
             rest = set(srcs) - set(d["srcs"])             # OSDs removed before (skipped by the run) are not in the file
-            if not set(d["srcs"]) <= set(srcs) or any(st.usable(o) for o in rest):
+            if not set(d["srcs"]) <= set(srcs) or any(st.weight(o) > 0 for o in rest):
                 continue
             age = time.time() - d["time"]
             flags = set((ceph("osd", "dump") or {}).get("flags", "").split(","))
             weights = {int(k): v for k, v in d["weights"].items()}
-            back = [o for o in d["zero"] if st.usable(o)]
+            back = [o for o in d["zero"] if st.weight(o) > 0]
             if age > 3600:
                 return path, None, f"it is {age / 60:.0f} min old"
             if not set(d["own"]) <= flags or not flags & set(FLAGS):

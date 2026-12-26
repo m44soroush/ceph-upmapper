@@ -51,16 +51,19 @@ and backfills and rebuilds that run now can get a new target.
 
 ```bash
 ceph-upmapper remove 42            # dry run
-ceph-upmapper remove 42 --apply    # weight 0, and every PG keeps its target
-ceph orch osd rm 42                # when no PG is degraded (without cephadm: ceph osd purge)
+ceph-upmapper remove 42 --apply    # weight 0, and the PGs keep their targets
+ceph orch osd rm 42                # when its PGs are rebuilt (without cephadm: ceph osd purge)
 ```
 
 The steps are the same as above, but there is nothing to plan: each PG is pinned back to where it goes now, also the
-ones that move or rebuild. A running backfill goes on from where it was. Then the purge moves no data.
+ones that move or rebuild. Then the purge moves no data. A running backfill goes on from where it was. Only when CRUSH
+sends a moving PG back to its old OSDs for that short time, Ceph can drop the copied part, and the move starts again.
 
 - Degraded PGs are normal here and do not stop it. A PG that is not active, or is unknown, stale, peering or
   incomplete, does (`--force`).
 - An OSD that is down but still in stops the run: `ceph osd out` it first.
+- A PG that misses another OSD (also down), or whose CRUSH rule is not supported, cannot be pinned. The dry run counts
+  them: CRUSH can give them a new target.
 - An OSD that is up but marked out works the same way.
 - With a host name, dead and live OSDs go together in one run. The live ones need a healthy cluster, or `--force`.
 - It does not undo the moves from the moment Ceph marked the OSD out. When the rebuilds go to too few OSDs, run
@@ -69,7 +72,8 @@ ones that move or rebuild. A running backfill goes on from where it was. Then th
 
 Tested in a lab on Ceph 18.2.7 (6 OSDs, replicated and EC pools, 49 PGs): one OSD was killed and marked out in the
 middle of a backfill. A plain purge gave about 15 PGs a new target, most of them were moving or rebuilding. With
-`remove` first it was 0, and 0 again at the purge.
+`remove` first it was 0, and 0 again at the purge. In a harder test the dead OSD was on the host that was being
+filled: 19 of the 21 PGs that CRUSH changed were pinned back, the other 2 were EC PGs with a swap.
 
 ## Ctrl-C and resume
 
@@ -103,7 +107,8 @@ hour old, when the flags are gone, when an OSD has its weight back, or with `--y
   reweight.
 - PGs that find no target (`--max-use`, `--to`, failure domain) stop `--apply` unless `--force`; with `--force`
   they go where CRUSH puts them.
-- Empty PGs may go where CRUSH puts them (they hold no data).
+- An EC PG whose OSDs would swap places (the same OSDs in another order) cannot be pinned: `pg-upmap-items` has no
+  swap. It goes where CRUSH puts it. The report at the end shows each PG that could not be pinned, with the reason.
 
 ## Undo
 
