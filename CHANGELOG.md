@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 - 2026-12-26
 
 - `remove` works for a dead OSD: one that is out but still has its crush weight. It sets the weight to 0 and pins
   every PG to its target, also a backfill or rebuild that runs now, so the purge after it moves no data. Before, it said
