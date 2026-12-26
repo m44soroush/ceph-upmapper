@@ -14,6 +14,7 @@ ceph-upmapper restore before.json --apply        # undo the moves of the change
 
 - Before `ceph osd purge` of a dead OSD: the purge lowers the host weight and CRUSH moves data. Snapshot before,
   restore after: the PGs stay where they are, and only the rebuild of the dead OSD's copies runs.
+  [`remove`](remove.md) does this for you in one command.
 - Before moving a host in the CRUSH tree, changing CRUSH weights, or adding buckets.
 - With `drain` or `balance` after it, you can then move the data in small, controlled steps.
 

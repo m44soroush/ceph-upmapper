@@ -97,5 +97,5 @@ to osd.1 (27 incoming moves). The plan moved 13 rebuilds (10 replicated, 3 EC) t
 - It does not move a rebuild that has started; lower the speed or wait.
 - A crowded OSD that has only running rebuilds stays crowded.
 - It does not run while the mgr balancer is on in upmap mode.
-- After a purge, a better way is to avoid the problem: `ceph osd destroy` keeps the OSD's weight and id (best
-  when the disk is replaced soon), or run `snapshot` before the purge and `restore` after it.
+- It is better to avoid the problem than to fix it after a purge: `ceph osd destroy` keeps the OSD's weight and id
+  (best when the disk is replaced soon), or run [`remove`](remove.md) on the dead OSD before the purge.
