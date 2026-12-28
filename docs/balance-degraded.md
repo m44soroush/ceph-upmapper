@@ -86,7 +86,7 @@ A rebuild adds no misplaced objects (the copy is missing anyway), so the misplac
 
 ## Tested
 
-Lab on Ceph 18.2.7, 6 OSDs on 6 hosts, a replicated pool (size 3) and an EC 2+1 pool. With `nobackfill` set,
+A lab with 6 OSDs on 6 hosts, a replicated pool (size 3) and an EC 2+1 pool. With `nobackfill` set,
 osd.1 was given 4 times the weight of the others and osd.0 was stopped and marked out, so most rebuilds went
 to osd.1 (27 incoming moves). The plan moved 13 rebuilds (10 replicated, 3 EC) to osd.3, osd.4 and osd.5. After
 `--apply`, all 13 PGs had the planned up set and the same acting set as before (no existing copy moved). After

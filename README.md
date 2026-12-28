@@ -141,7 +141,7 @@ mgr balancer off, do the job, turn it on again. [The full comparison](docs/compa
 ## Learn more
 
 - [How it works](docs/how-it-works.md): upmap basics, how a plan is made, and the Ceph facts it relies on.
-- [Docs for each command](docs/README.md), with tested versions and when not to use it.
+- [Docs for each command](docs/README.md), with supported versions and when not to use it.
 
 ## Contributing
 

@@ -38,7 +38,7 @@ cephadm shell -m /usr/local/bin/ceph-upmapper /var/tmp:/var/tmp -e TMPDIR=/var/t
 - **Keep `/var/tmp:/var/tmp -e TMPDIR=/var/tmp`.** Each `--apply` writes its undo file to `$TMPDIR`, and `remove`
   keeps its resume file there. Without it they go to the container's `/tmp`, which is gone when the shell exits.
 
-Tested on Ceph 18.2.7 with cephadm: `recovery-status`, `recovery-speed`, a `drain` plan, and the question of
+Tested with cephadm: `recovery-status`, `recovery-speed`, a `drain` plan, and the question of
 `--apply`.
 
 ## Rook

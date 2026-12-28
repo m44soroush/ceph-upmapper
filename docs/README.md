@@ -29,10 +29,9 @@ Commands:
 Every command also has `ceph-upmapper COMMAND -h` with all options, notes and examples. When a page and `-h`
 disagree, `-h` is right (it comes from the code); please open an issue.
 
-## Tested versions
+## Supported versions
 
-- Ceph 18.2.7, 19.2.7, 20.2.5 (and 20.2.4 for `recovery-speed`), 21.2.0 (a development build). The tests run in a
-  small lab cluster (6 OSDs, memstore): see [lab/](../lab/).
+- Ceph 18 to 21. To try the tool on a throw-away cluster (6 OSDs, memstore), see [lab/](../lab/).
 - Python 3.9 to 3.13, in CI on every push. The unit tests use a fake cluster and need no Ceph.
 
 ## When not to use it

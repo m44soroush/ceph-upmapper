@@ -112,26 +112,24 @@ upmap change, undoing a move that already finished moves the data again.
 
 ## Ceph facts the tool relies on
 
-Each fact has the Ceph version where it was checked in a lab, or "source" when it was only read in the Ceph code.
+Each fact was checked in a lab, or has "source" when it was only read in the Ceph code.
 
 - The mon drops the **whole** `pg_upmap_items` entry of a PG when one target is outside the rule's `take` bucket.
-  The good pairs of that PG are lost too, and data moves. (18.2.7)
-- The mon also drops the whole entry when a pair points to an OSD that is out or has crush weight 0. (18.2.7)
-- `pg-upmap-items` cannot swap two OSDs that are both in a PG's up set. (source, 18.2.7 and 19.2.7)
+  The good pairs of that PG are lost too, and data moves.
+- The mon also drops the whole entry when a pair points to an OSD that is out or has crush weight 0.
+- `pg-upmap-items` cannot swap two OSDs that are both in a PG's up set. (source)
 - A degraded PG accepts a new upmap entry for its rebuild target, and the rebuild then goes to the new OSD; the
-  existing copies stay. (18.2.7, replicated and EC, see [balance-degraded](balance-degraded.md))
+  existing copies stay (replicated and EC, see [balance-degraded](balance-degraded.md)).
 - Without `osd_mclock_override_recovery_settings`, an mclock OSD removes a `ceph config set` value of
   `osd_max_backfills` and logs "did not take effect". With the override set first at `osd.N`, the value is used
-  and stays after an OSD restart. (18.2.7, 20.2.4)
-- mclock forces every recovery sleep to 0. (source, 18.2.7 to 21.2.0)
+  and stays after an OSD restart.
+- mclock forces every recovery sleep to 0. (source)
 - `osd_recovery_sleep 0` means "use `osd_recovery_sleep_hdd`" (0.1 by default), so a sleep of 0 needs the typed
-  keys `_hdd`, `_ssd`, `_hybrid` set to 0. (source, 18.2.7)
-- A value in `ceph.conf` beats `ceph config set`. (18.2.7)
-- Ceph 19 and newer have `osd_recovery_sleep_degraded*`; 18 does not. (18.2.7, 20.2.4)
+  keys `_hdd`, `_ssd`, `_hybrid` set to 0. (source)
+- A value in `ceph.conf` beats `ceph config set`.
+- Ceph 19 and newer have `osd_recovery_sleep_degraded*`; 18 does not.
 - A change of `osd_op_queue` needs an OSD restart; `ceph config show` shows the running scheduler until then.
-  (18.2.7)
-- `ceph balancer status` has the same JSON keys on 18.2.7 and 20.2.4; `osd dump` shows a changing `pg_num` as
-  `pg_num != pg_num_target`. (18.2.7, 20.2.4)
+- `osd dump` shows a changing `pg_num` as `pg_num != pg_num_target`.
 - Ceph 18.2.0-18.2.4 and 19.2.0-19.2.6 can write `inf` or `nan` in JSON (`osd dump`, `osd pool ls detail`). The
   tool reads them as null. (source; fixed in 18.2.5, 19.2.7 and 20.2.0)
-- The JSON keys the tool reads are the same on 18.2.7, 19.2.7, 20.2.5 and 21.2.0. (all four)
+- The JSON keys the tool reads are the same on Ceph 18 to 21.
