@@ -20,7 +20,7 @@ COMMON = """
 Without --apply it only shows the plan. With --apply it asks, reads the cluster again, runs only what is
 still valid, and writes an undo file to the temp folder ($TMPDIR, default /tmp). Commands go out --concurrency at a time, --batch per batch,
 and it waits until no PG is peering before the next batch. Defaults: --batch 50 --concurrency 5 --sleep 0; when the
-change touches ssd OSDs --batch 10 --concurrency 1 --sleep 10 (busy cluster: --concurrency 1 --batch 10 --sleep 30).
+change touches ssd OSDs --batch 10 --concurrency 10 --sleep 20 (busy cluster: --batch 10 --concurrency 10 --sleep 30).
 OSD lists: ids, ranges (126-135), CRUSH bucket names (host, rack, root ...); --...-host-ids takes host numbers (13 or 18-20).
 A target is up+in, has crush weight > 0, and has the same device class and CRUSH root as the source.
 Pools whose CRUSH rule has more than one choose or take step are not changed.
@@ -141,7 +141,9 @@ from .common import ALIAS, NONE, loads, on_disk, resolve
 WORKERS = 5                                      # parallel ceph commands, --concurrency (pgremapper: 5)
 BATCH = 50                                       # commands per batch, --batch; peering ends before the next
 SLEEP = 0                                        # seconds to wait between batches, --sleep (on top of the peering wait)
-PACE = {"ssd": (10, 1, 10), None: (BATCH, WORKERS, SLEEP)}   # --batch, --concurrency, --sleep defaults per device class
+# --batch, --concurrency, --sleep defaults per device class. ssd: a whole batch at once, so the mons put it in one osdmap
+# (one command at a time = one new osdmap for each PG, and every client and OSD gets all of them)
+PACE = {"ssd": (10, 10, 20), None: (BATCH, WORKERS, SLEEP)}
 PACED = ""                                       # "default for ssd; " when pace() used a class default
 QUIET = {"active", "clean", "scrubbing", "deep"}
 # remove: (OSDs per step, seconds between steps) by device class of the OSDs; the most careful one wins
@@ -503,7 +505,7 @@ def pace(args, st, osds):
     """--batch, --concurrency, --sleep: as given, else the most careful default of the OSDs' device classes (PACE)."""
     global BATCH, WORKERS, SLEEP, PACED
     classes = {st.nodes.get(o, {}).get("device_class") for o in osds} & set(PACE) or {None}
-    cls = min(classes, key=lambda x: (PACE[x][1], PACE[x][0] or math.inf, -PACE[x][2]))
+    cls = min(classes, key=lambda x: (PACE[x][0] or math.inf, -PACE[x][2]))   # the smallest batch, then the longest sleep
     b, w, s = PACE[cls]
     given = [getattr(args, k, None) for k in ("batch", "concurrency", "sleep")]
     BATCH = b if given[0] is None else given[0]
@@ -1110,10 +1112,14 @@ def do_remove(args):
     dflt = "default for " + "/".join(sorted(x or "?" for x in classes)) + "; "
     groups = [srcs[i:i + step] for i in range(0, len(srcs), step)] if step else [srcs]
     npin = sum(bool(set(p["up"]) & set(srcs)) for p in st.pgs)   # about every PG on the OSDs gets a pin
-    batches = -(-npin // (BATCH or npin or 1))
-    flags_min = (len(groups) * (step_sleep + MAP_SETTLE) + batches * (SLEEP + 5) + 10) / 60   # MAP_SETTLE per new map, ~5 s per batch
+    per = BATCH or npin or 1
+    batches = -(-npin // per)
+    # MAP_SETTLE per new map; the mons take changes in rounds of ~1 s; ~3 s per batch to see that no PG is peering
+    flags_min = (len(groups) * MAP_SETTLE + (len(groups) - 1) * step_sleep + npin / min(WORKERS, per)
+                 + batches * 3 + max(0, batches - 1) * SLEEP + 10) / 60
     rw = (f"{plural(step, 'OSD')} at a time, {step_sleep:g} s wait between them" if len(groups) > 1 else "all at once")
-    print(c("1", f"# with --apply it does these steps (about {max(1, round(flags_min))} min; no backfill or recovery in the cluster during this time):"))
+    print(c("1", f"# with --apply it does these steps (about {max(1, round(flags_min))} min for {plural(npin, 'pin')}, "
+                 "more if CRUSH moves other PGs; no backfill or recovery in the cluster during this time):"))
     print(f"#   1. ceph osd set {', '.join(FLAGS)}\n"
           f"#   2. crush weight 0 for the {plural(len(srcs), 'OSD')}, {rw}"
           + " (" + (dflt if args.step is None and args.step_sleep is None and len(groups) > 1 else "") + "--step, --step-sleep)\n"
@@ -1851,7 +1857,8 @@ def main(argv=None):
         p.add_argument("--yes", action="store_true", help="do not ask before --apply")
         b, w, s = PACE["ssd"]
         p.add_argument("--concurrency", type=count(int), metavar="N",
-                       help=f"ceph commands at the same time; 1 = gentlest (default {WORKERS}, ssd {w})")
+                       help=f"ceph commands at the same time; with the number of --batch, a batch is one or two new osdmaps; "
+                            f"1 = one osdmap per command (default {WORKERS}, ssd {w})")
         p.add_argument("--batch", type=count(int), metavar="N",
                        help=f"commands per batch; before the next batch it waits until no PG is peering "
                             f"(default {BATCH}, ssd {b}; 0 = all in one batch)")

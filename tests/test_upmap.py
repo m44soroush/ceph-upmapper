@@ -1027,17 +1027,21 @@ UNSET = lambda x: x[:3] == ["ceph", "osd", "unset"]
 o = remove2("0,3", "--to", "10")
 check("remove dry run shows the steps: 1 OSD at a time, 0 s (hdd default), the time, and the commands for later",
       "2. crush weight 0 for the 2 OSDs, 1 OSD at a time, 0 s wait between them (default for hdd; --step" in o
-      and "(about 1 min;" in o and "ceph orch osd rm 0 3 --zap" in o and "0 s between batches (--batch" in o and ran == [])
+      and "(about 1 min for 2 pins, more if CRUSH moves other PGs;" in o and "ceph orch osd rm 0 3 --zap" in o and "0 s between batches (--batch" in o and ran == [])
 ssd = copy.deepcopy(TREE)
 for n in ssd["nodes"]:
     if n["type"] == "osd":
         n["device_class"] = "ssd"
 o = remove2("0,3", "--to", "10", tree=ssd)
-check("remove dry run on ssd: 10 s between reweights; pins 10 per batch, 1 at a time, 10 s between (ssd defaults)",
+check("remove dry run on ssd: 10 s between reweights; pins 10 per batch, 10 at a time, 20 s between (ssd defaults)",
       "1 OSD at a time, 10 s wait between them (default for ssd; --step" in o
-      and "10 per batch, 1 at a time, 10 s between batches (default for ssd; --batch" in o)
+      and "10 per batch, 10 at a time, 20 s between batches (default for ssd; --batch" in o)
 o = remove2("0,3", "--to", "10", "--sleep", "2", tree=ssd)
-check("remove on ssd with --sleep 2: batch and concurrency still the ssd defaults", "10 per batch, 1 at a time, 2 s between batches (default for ssd; --batch" in o)
+check("remove on ssd with --sleep 2: batch and concurrency still the ssd defaults", "10 per batch, 10 at a time, 2 s between batches (default for ssd; --batch" in o)
+lots = [[pg(f"1.{i:x}", [0, 2 + 2 * (i % 3), 8 + 2 * (i % 2)], gb=.01) for i in range(600)]]
+mins = lambda *a: int(remove2("0", *a, tree=ssd, reads=lots).split("does these steps (about ")[1].split(" min for 600 pins")[0])
+check("remove: the time counts about 1 s for each round of --concurrency commands, 3 s of peering and --sleep per batch",
+      (mins(), mins("--concurrency", "1"), mins("--batch", "0", "--concurrency", "5")) == (24, 33, 3))
 o = remove2("0,3", "--to", "10", "--sleep", "2", "--batch", "5", "--concurrency", "3", tree=ssd)
 check("remove on ssd with all three given: no default note", "5 per batch, 3 at a time, 2 s between batches (--batch" in o)
 o = remove2("0,3", "--to", "10", "--step", "0", "--step-sleep", "5", tree=ssd)
@@ -1503,8 +1507,13 @@ bg.pace(args, st, {0, 2})
 p_hdd = (bg.BATCH, bg.WORKERS, bg.SLEEP, bg.PACED)
 bg.pace(SimpleNamespace(batch=0, concurrency=0, sleep=3), st, {0})
 p_set = (bg.BATCH, bg.WORKERS, bg.SLEEP, bg.PACED)
-check("pace: ssd 10/1/10, hdd 50/5/0, given values win (concurrency 0 -> 1, batch 0 = all)",
-      p_ssd == (10, 1, 10, "default for ssd; ") and p_hdd == (50, 5, 0, "") and p_set == (0, 1, 3, ""))
+mix = copy.deepcopy(TREE)
+next(n for n in mix["nodes"] if n["id"] == 0)["device_class"] = "ssd"
+fake([pg("1.0", [0, 2, 4])], tree=mix)
+bg.pace(args, bg.State(), {0, 2})
+check("pace: ssd and hdd OSDs in one change: the ssd values (small batches, a sleep)", (bg.BATCH, bg.WORKERS, bg.SLEEP) == (10, 10, 20))
+check("pace: ssd 10/10/20, hdd 50/5/0, given values win (concurrency 0 -> 1, batch 0 = all)",
+      p_ssd == (10, 10, 20, "default for ssd; ") and p_hdd == (50, 5, 0, "") and p_set == (0, 1, 3, ""))
 bg.BATCH, bg.WORKERS, bg.SLEEP, bg.PACED = 50, 5, 0, ""
 
 # 49. held(): reads peer_info of pg query; empty info says MAX too, so last_update 0'0 = nothing

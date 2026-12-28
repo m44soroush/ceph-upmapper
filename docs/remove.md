@@ -41,7 +41,9 @@ Weight 0 means CRUSH never picks the OSD again. So when you later run `ceph orch
 the OSD is empty, and taking it out of the CRUSH map changes no mapping: no data moves. The tool never runs
 `orch osd rm` itself, because zap cannot be undone.
 
-The dry run shows these steps, the number of moves, and about how long the flags stay set.
+The dry run shows these steps, the number of moves, and about how long the flags stay set. That time counts one pin for
+each PG on the removed OSDs. The side moves need a pin too, and how many there are is known only after the reweights: it
+can be more than the planned ones.
 
 ## Several hosts in one run
 

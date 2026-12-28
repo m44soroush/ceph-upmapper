@@ -7,6 +7,11 @@
 - `remove` says why a copy found no target: no free host left (failure domain), or every possible OSD is above `--max-use`.
 - A stopped `remove` can be resumed for 24 hours after the last reweight (before: 1 hour). With many PGs the pins after
   it can take longer than an hour.
+- The default `--concurrency` for ssd OSDs is now 10 (was 1), the same as `--batch`. One command at a time made one new
+  osdmap for each PG; now a batch goes into one or two. A change that touches ssd and other OSDs still uses the ssd values.
+- The default `--sleep` for ssd OSDs is now 20 s (was 10), so a busy cluster has more time between two batches.
+- The time in the dry run of `remove` was too low. It now counts the time to send the pins, and says for how many pins it
+  is: the other PGs that CRUSH moves need a pin too and add to it.
 - `remove` can use a target that is the old OSD of another upmap pair of the PG. Before, it skipped it.
 
 ## 0.4.0 - 2026-12-26

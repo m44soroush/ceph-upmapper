@@ -68,13 +68,15 @@ not give the planned up set (for example because the mon dropped a pair).
 Each `pg-upmap-items` makes a PG peer once. Many at once can make many PGs peer at the same time, and client
 I/O waits for a peering PG. So commands go out in batches:
 
-- `--concurrency N`: commands at the same time (default 5).
+- `--concurrency N`: commands at the same time (default 5). A low number is not gentler: the mons put changes that
+  come within about a second into one new osdmap, so one command at a time makes one osdmap per PG, and every OSD and
+  client gets all of them. Limit the PGs that peer together with `--batch`, and give `--concurrency` the same number.
 - `--batch N`: commands per batch (default 50; 0 = all in one batch).
 - `--sleep SEC`: also wait SEC seconds between batches (default 0).
 - Between batches it always waits until no PG is peering, activating or unknown (2 minutes at most, then it goes
   on with a warning).
 
-When the change touches ssd OSDs the defaults are gentler: `--batch 10 --concurrency 1 --sleep 10`. Before it
+When the change touches ssd OSDs the defaults are gentler: `--batch 10 --concurrency 10 --sleep 20`. Before it
 starts it prints the lowest time this takes; from batch 2 on it shows about how long is left.
 
 Ctrl-C stops sending: the commands already sent stay (each one is a valid upmap entry), the rest do not start.

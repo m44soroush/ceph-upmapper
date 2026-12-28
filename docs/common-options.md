@@ -50,8 +50,8 @@ A pool name or id. Only PGs of that pool are planned or shown.
 ## Pacing: --batch, --concurrency, --sleep
 
 See [how it works: pacing](how-it-works.md#pacing). Defaults: `--batch 50 --concurrency 5 --sleep 0`; when the
-change touches ssd OSDs `--batch 10 --concurrency 1 --sleep 10`. On a busy cluster use
-`--concurrency 1 --batch 10 --sleep 30`.
+change touches ssd OSDs `--batch 10 --concurrency 10 --sleep 20`. On a busy cluster use
+`--batch 10 --concurrency 10 --sleep 30`.
 
 ## Limits for targets: --max-use, --max-in, --per-target
 
