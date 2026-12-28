@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 - 2026-12-28
 
 - `remove` of several hosts in one run: a PG with copies on more than one of them now gets a target for every copy, set
   in one pin. Before, only one copy per PG was planned, the others "found no target", and `--apply` stopped (#6).
