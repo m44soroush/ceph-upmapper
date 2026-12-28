@@ -359,7 +359,7 @@ fake([pg("1.0", [0, 2, 4])], down={7})
 check("P3: want has a down OSD: no command", bg.State().command("1.0", [0, 2, 4], [0, 2, 7])[0] is None)
 check("P3: healthy want: command", bg.State().command("1.0", [0, 2, 4], [0, 2, 6])[0] == ["ceph", "osd", "pg-upmap-items", "1.0", "4", "6"])
 fake([pg("2.d", [3, 4, 2], [4, 3, 1], state="active+remapped+backfilling")])
-check("EC shards that swap places (19.2.7 lab 3.d): skipped with the reason; no pair order works",
+check("EC shards that swap places: skipped with the reason; no pair order works",
       bg.State().command("2.d", [3, 4, 2], [4, 3, 1]) == (None, "EC shards swap places: pg-upmap-items cannot express a swap")
       and all(bg.apply_items([3, 4, 2], o) != [4, 3, 1] for o in itertools.permutations([(3, 4), (4, 3), (2, 1)])))
 tree = copy.deepcopy(TREE)
@@ -1008,10 +1008,10 @@ check("remove: only empty weight-0 OSDs: nothing to do", "nothing to do" in msg)
 # 45. remove: reweight one group at a time (default 1 OSD, sleep between), then one pin round for all of them
 before2 = before + [pg("1.2", [3, 4, 6])]
 after2 = after + [pg("1.2", [2, 4, 6], [3, 4, 6], "active+remapped+backfill_wait")]   # one map for every later read
-def remove2(*a, tree=TREE, reads=None, cmd=None):
+def remove2(*a, tree=TREE, reads=None, cmd=None, **kw):
     global ran
     ran = []
-    fake(reads or [before2, before2, after2], tree=tree)
+    fake(reads or [before2, before2, after2], tree=tree, **kw)
     bg.run_cmd = cmd or (lambda c: (ran.append(c), (True, ""))[1])
     sys.argv = ["x", "remove", *a]
     with contextlib.redirect_stdout(io.StringIO()) as out:
@@ -1106,11 +1106,11 @@ zero0 = copy.deepcopy(TREE)
 next(n for n in zero0["nodes"] if n["id"] == 0)["crush_weight"] = 0
 bg.ask = lambda q: True
 rerun = [pg("1.0", [1, 2, 4], [0, 2, 4], "active+remapped+backfill_wait"), pg("1.1", [6, 8, 10]), pg("1.2", [3, 4, 6])]
-def resume(*a, flags=True, **kw):
+def resume(*a, flags=True, age=60, **kw):
     global ran
     ran = []
     for f in states():                           # the fake clock runs 10 s per call: make the file look a minute old
-        d = json.load(open(f)); d["time"] = bg.time.time() - 60; json.dump(d, open(f, "w"))
+        d = json.load(open(f)); d["time"] = bg.time.time() - age; json.dump(d, open(f, "w"))
     fake([rerun], tree=zero0)
     real = flags_set(flags)
     bg.run_cmd = lambda c: (ran.append(c), (True, ""))[1]
@@ -1133,6 +1133,10 @@ interrupt_once("k")
 remove2("0,3", "--to", "10", "--apply", "--yes", "--step-sleep", "5")
 o = resume("--apply", "--yes")
 check("remove rerun with --yes: never resumes by itself", "not resumed with --yes" in o and not ran)
+o = resume(age=2 * 3600)
+check("remove rerun 2 h later (many pins take long): still resumes", "found an unfinished remove from 120 min ago" in o)
+o = resume(age=25 * 3600)
+check("remove rerun 25 h later: not resumed, says why", "not resumed: it is 25 h old" in o and "found an unfinished" not in o)
 o = resume()
 check("remove rerun without --apply: tells what it would do, changes nothing", "found an unfinished remove" in o and "add --apply to resume" in o and not ran)
 clear_states()
@@ -1341,6 +1345,90 @@ clear_states()
 o = remove2("0,3", "--to", "10", "--apply", "--yes", "--concurrency", "1", cmd=pin_interrupt("k"))
 check("remove: Ctrl-C while pinning, k: flags NOT unset, state file kept, exit", not idx(UNSET) and len(states()) == 1 and "EXIT 1" in o)
 clear_states()
+
+# 47a. remove of several hosts: a PG with copies on more than one of them gets a target for every copy, in one pin
+def planned(*a, **kw):
+    """(output, the planned moves, {pg: the up set after all its moves}) of a remove"""
+    got = []
+    bg.finish = lambda args, moves, *x, **k: (got.extend(moves), FINISH(args, moves, *x, **k))
+    o = remove2(*a, **kw)
+    bg.finish = FINISH
+    return o, got, {m["pg"]: m["want"] for m in got}
+apart = lambda up: len({o // 2 for o in up}) == len(up)      # every copy on another host
+two = [pg("1.0", [0, 2, 4]), pg("1.1", [1, 3, 6])]           # both have a copy on h0 and on h1
+o, got, end = planned("h0,h1", reads=[two])
+check("remove h0,h1: all 4 copies of the 2 PGs get a target, on hosts apart",
+      len(got) == 4 and "found no target" not in o and all(apart(u) and not set(u) & {0, 1, 2, 3} for u in end.values()))
+check("remove h0,h1: the copies that stay keep their place", end["1.0"][2] == 4 and end["1.1"][2] == 6)
+o, got, end = planned("h0,h1,h2", reads=[[pg("1.0", [0, 2, 4])]])
+check("remove h0,h1,h2: a PG with all 3 copies on them moves all 3", len(got) == 3 and apart(end["1.0"]) and min(end["1.0"]) >= 6)
+ec6 = [pg("3.0", [0, 2, 4, 6, 8, 10], gb=8), pg("3.1", [10, 3, 8, 1, 4, 6], gb=8)]
+o, got, end = planned("h0,h1", reads=[ec6])
+check("remove h0,h1, EC 4+2 on 8 hosts: both shards go to the 2 free hosts, the other shards keep their position",
+      len(got) == 4 and all(map(apart, end.values())) and end["3.0"][2:] == [4, 6, 8, 10]
+      and [end["3.1"][i] for i in (0, 2, 4, 5)] == [10, 8, 4, 6])
+o, got, end = planned("h0,h1", reads=[[pg("1.0", [0, 2, 4], gb=0), pg("1.1", [3, 1, 6], gb=0), pg("1.2", [4, 6, 8])]])
+check("remove h0,h1: empty PGs move every copy too", len(got) == 4 and all(map(apart, end.values())) and "found no target" not in o)
+o, got, end = planned("h0,h1", reads=[two], items={"1.0": [(8, 0)], "1.1": [(10, 3), (12, 6)]})
+check("remove h0,h1: PGs that have upmap pairs already", len(got) == 4 and all(map(apart, end.values())) and end["1.1"][2] == 6)
+o, got, end = planned("0", "--to", "10", reads=[[pg("1.0", [0, 2, 4])]], items={"1.0": [(10, 4)]})
+check("remove: a target that is the From of an old pair is fine (the pairs are worked out again after the reweight)",
+      end == {"1.0": [10, 2, 4]})
+o, got, end = planned("h0,h1", "--to", "10,12", reads=[[pg("1.0", [0, 2, 4], gb=10)]], use={10: 40, 12: 60})
+check("remove h0,h1: the plan counts both copies in the %USE of the targets", "40.0 → 50.0" in o and "60.0 → 70.0" in o)
+o, got, end = planned("h0,h1,h2", "--apply", "--yes", reads=[ec6[:1]])
+check("remove h0,h1,h2, EC 4+2: 5 hosts are left for 6 shards: it stops and says there is no free host",
+      "EXIT stopped: 1 PG copy found no target" in o and "no free host" in o and "--max-use" not in o.split("EXIT")[0].split("no free host")[0]
+      and len(got) == 2 and ran == [])
+o, got, end = planned("h0,h1", "--to", "10,12", "--apply", "--yes", reads=[two[:1]], use={12: 84.5})
+check("remove h0,h1: the only other host is too full: it stops and names --max-use, not the failure domain",
+      "EXIT stopped: 1 PG copy found no target" in o and "--max-use 85" in o and "no free host" not in o and ran == [])
+# the same 2 hosts, with --apply. After the reweights CRUSH has 1.0 on [6, 8, 4]; it must end on 10 and 12
+one = [pg("1.0", [0, 2, 4])]
+one_after = [pg("1.0", [6, 8, 4], [0, 2, 4], "active+remapped+backfill_wait")]
+ends = lambda c, up: bg.apply_items(up, list(zip(map(int, c[4::2]), map(int, c[5::2]))))    # the up set that a pin gives
+o, got, end = planned("0,2", "--to", "10,12", "--apply", "--yes", reads=[one, one, one_after], items={"1.0": [(14, 0)]})
+pins = [ran[i] for i in idx(PIN)]
+check("remove 0,2 --apply: one pin with both moves of the PG", {tuple(p) for p in pins} == {tuple(pins[0])} and ends(pins[0], [6, 8, 4]) == end["1.0"]
+      and sorted(end["1.0"]) == [4, 10, 12])
+undo = open(max(glob.glob(os.path.join(tempfile.gettempdir(), bg.NAME + "-undo-remove-*.sh")), key=os.path.getmtime)).read().splitlines()
+check("remove 0,2: the undo file has both weights and one line with the old pairs of the PG",
+      undo[0].startswith("ceph osd crush reweight osd.0 ") and undo[1].startswith("ceph osd crush reweight osd.2 ")
+      and undo[2:] == ["ceph osd pg-upmap-items 1.0 14 0"])
+gone8 = [pg("1.0", [0, 2, 8], [0, 2, 4], "active+remapped+backfilling")]
+o, got, end = planned("0,2", "--to", "10,12", "--apply", "--yes", reads=[one, gone8, one_after])
+check("remove 0,2: a PG that changed since the plan is dropped once, with both moves", o.count("# drop 1.0") == 1
+      and not any({"10", "12"} & set(ran[i]) for i in idx(PIN)))
+# a stop after osd.0: osd.2 keeps its weight, so its copy of 1.0 stays
+half = [pg("1.0", [6, 2, 4], [0, 2, 4], "active+remapped+backfill_wait")]
+SLOW, bg.slow_ops = bg.slow_ops, iter([False, True]).__next__
+o, got, end = planned("0,2", "--to", "10,12", "--apply", "--yes", reads=[one, one, half])
+bg.slow_ops = SLOW
+check("remove 0,2, stopped after osd.0: only that copy goes to its target, the one on osd.2 stays",
+      len(idx(RW)) == 1 and idx(PIN) and ends(ran[idx(PIN)[0]], [6, 2, 4]) == [end["1.0"][0], 2, 4])
+clear_states()
+o, got, end = planned("0,2", "--to", "10,12", "--apply", "--yes", reads=[one, one, one_after], cmd=pin_interrupt("k"))
+check("remove 0,2, Ctrl-C while pinning, k: nothing pinned, state file kept", not idx(PIN) and len(states()) == 1)
+for f in states():
+    d = json.load(open(f)); d["time"] = bg.time.time() - 60; json.dump(d, open(f, "w"))
+zero02 = copy.deepcopy(TREE)
+for n in zero02["nodes"]:
+    if n["id"] in (0, 2):
+        n["crush_weight"] = 0
+ran = []
+fake([one_after], tree=zero02)
+real = flags_set()
+bg.run_cmd = lambda c: (ran.append(c), (True, ""))[1]
+sys.argv = ["x", "remove", "0,2", "--to", "10,12", "--apply"]
+with contextlib.redirect_stdout(io.StringIO()) as out:
+    bg.main()
+bg.ceph = real
+check("remove 0,2 rerun after k: both copies of the PG are pinned to their planned targets, flags unset",
+      "found an unfinished remove" in out.getvalue() and idx(PIN) and ends(ran[idx(PIN)[0]], [6, 8, 4]) == end["1.0"] and len(idx(UNSET)) == 3)
+clear_states()
+fake(two)
+m = bg.drain_plan(bg.State(full=True), {o: None for o in range(4)}, None, per_target=math.inf, max_in=math.inf)[0]
+check("drain --from h0,h1: still one move per PG in a run", sorted(x["pg"] for x in m) == ["1.0", "1.1"])
 
 # 47b. remove of a drained OSD: no PG has osd.0 in up, so that check is true at once, but pg dump shows the side move
 # of 1.1 (10 -> 11) only ~10 s after the reweight (OSDs report every ~5 s). Seen in production: no pin, 0.75% misplaced.

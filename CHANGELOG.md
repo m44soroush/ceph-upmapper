@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- `remove` of several hosts in one run: a PG with copies on more than one of them now gets a target for every copy, set
+  in one pin. Before, only one copy per PG was planned, the others "found no target", and `--apply` stopped (#6).
+- `remove` says why a copy found no target: no free host left (failure domain), or every possible OSD is above `--max-use`.
+- A stopped `remove` can be resumed for 24 hours after the last reweight (before: 1 hour). With many PGs the pins after
+  it can take longer than an hour.
+- `remove` can use a target that is the old OSD of another upmap pair of the PG. Before, it skipped it.
+
 ## 0.4.0 - 2026-12-26
 
 - `remove` works for a dead OSD: one that is out but still has its crush weight. It sets the weight to 0 and pins
