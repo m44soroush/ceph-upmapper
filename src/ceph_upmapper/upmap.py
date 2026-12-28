@@ -20,7 +20,7 @@ COMMON = """
 Without --apply it only shows the plan. With --apply it asks, reads the cluster again, runs only what is
 still valid, and writes an undo file to the temp folder ($TMPDIR, default /tmp). Commands go out --concurrency at a time, --batch per batch,
 and it waits until no PG is peering before the next batch. Defaults: --batch 50 --concurrency 5 --sleep 0; when the
-change touches ssd OSDs --batch 10 --concurrency 1 --sleep 10 (busy cluster: --concurrency 1 --batch 10 --sleep 30).
+change touches ssd OSDs --batch 10 --concurrency 10 --sleep 20 (busy cluster: --batch 10 --concurrency 10 --sleep 30).
 OSD lists: ids, ranges (126-135), CRUSH bucket names (host, rack, root ...); --...-host-ids takes host numbers (13 or 18-20).
 A target is up+in, has crush weight > 0, and has the same device class and CRUSH root as the source.
 Pools whose CRUSH rule has more than one choose or take step are not changed.
@@ -74,7 +74,7 @@ Each OSD keeps its running rebuilds, then waiting ones up to --max-in incoming m
 and below --max-use. The most crowded OSD goes first. The new OSD has the same class and root, is on another host
 than the old one, keeps the failure domain, stays below --max-use, and ends with at most --max-in incoming moves or
 with fewer than the old OSD had (so every move evens out); of those, the fewest incoming moves, then the most free
-space. The PG's existing pins stay. Tested in a lab on 18.2.7 (replicated and EC).
+space. The PG's existing pins stay. Tested in a lab (replicated and EC).
 Skipped (counted in the plan): PGs that recover in place, have more than one new OSD, or have no OSD for the copy.
 It does not run while the mgr balancer is on in upmap mode.
 """,
@@ -82,6 +82,7 @@ It does not run while the mgr balancer is on in upmap mode.
   {NAME} remove 940 --device-class hdd                                      # plan
   {NAME} remove node81,866 --device-class hdd --exclude-host-ids 82 --max-use 80 --apply
   {NAME} remove node37 --device-class ssd --step 2 --step-sleep 30 --apply  # 2 OSDs per reweight, 30 s between
+  {NAME} remove node37,node38 --device-class ssd                            # 2 hosts in one run
   then, any time: ceph orch osd rm 940 --zap      # it waits until the OSD is empty, moves no data, so it is fast
   {NAME} remove 42 --apply                                  # osd.42 died and is out: now its purge moves no data
 
@@ -93,6 +94,7 @@ and unsets the flags. Ctrl-C asks: c = go on, s = stop (pin first, unset the fla
 k = stop now and keep the flags. After k or kill -9 run the same command again, on the same host (the state file is
 in the temp folder): it pins and unsets the flags. An error also pins first. The dry run shows each step and how long the flags
 stay set. Only the planned PGs move, once (a PG that cannot be pinned goes where CRUSH puts it; the end report shows it).
+Several hosts in one run: a PG with copies on more than one of them gets a new place for each copy.
 The undo file sets the weight and the old pairs back. An OSD at weight 0 that no PG maps to (removed before) is
 skipped; one that PGs still map to stops it, and so do degraded PGs, PGs with no target and pg_num changes (--force).
 An OSD that is out but still has weight (a dead disk): it has no PG to move, and its rebuilds and every other running
@@ -139,7 +141,9 @@ from .common import ALIAS, NONE, loads, on_disk, resolve
 WORKERS = 5                                      # parallel ceph commands, --concurrency (pgremapper: 5)
 BATCH = 50                                       # commands per batch, --batch; peering ends before the next
 SLEEP = 0                                        # seconds to wait between batches, --sleep (on top of the peering wait)
-PACE = {"ssd": (10, 1, 10), None: (BATCH, WORKERS, SLEEP)}   # --batch, --concurrency, --sleep defaults per device class
+# --batch, --concurrency, --sleep defaults per device class. ssd: a whole batch at once, so the mons put it in one osdmap
+# (one command at a time = one new osdmap for each PG, and every client and OSD gets all of them)
+PACE = {"ssd": (10, 10, 20), None: (BATCH, WORKERS, SLEEP)}
 PACED = ""                                       # "default for ssd; " when pace() used a class default
 QUIET = {"active", "clean", "scrubbing", "deep"}
 # remove: (OSDs per step, seconds between steps) by device class of the OSDs; the most careful one wins
@@ -501,7 +505,7 @@ def pace(args, st, osds):
     """--batch, --concurrency, --sleep: as given, else the most careful default of the OSDs' device classes (PACE)."""
     global BATCH, WORKERS, SLEEP, PACED
     classes = {st.nodes.get(o, {}).get("device_class") for o in osds} & set(PACE) or {None}
-    cls = min(classes, key=lambda x: (PACE[x][1], PACE[x][0] or math.inf, -PACE[x][2]))
+    cls = min(classes, key=lambda x: (PACE[x][0] or math.inf, -PACE[x][2]))   # the smallest batch, then the longest sleep
     b, w, s = PACE[cls]
     given = [getattr(args, k, None) for k in ("batch", "concurrency", "sleep")]
     BATCH = b if given[0] is None else given[0]
@@ -700,6 +704,15 @@ def drain_move(st, p, s, t):
             return new, want
     return None
 
+def remove_move(st, p, s, t, up):
+    """(None, want) that move p's shard from s to t in `up` (its up set after the moves planned before), or None.
+    No pairs: remove works them out after the reweight, from what CRUSH picks then."""
+    pg, want = p["pgid"], [t if o == s else o for o in up]
+    if s in up and t not in up and st.target_ok(s, t) and st.fd_ok(pg, want) and st.in_take(pg, want) \
+            and pg not in st.full and st.fd.get(pool_of(pg), "") is not None and st.raw(pg, p["up"]) is not None:
+        return None, want
+    return None
+
 def upmap_cmd(pg, pairs):
     if not pairs:
         return ["ceph", "osd", "rm-pg-upmap-items", pg]
@@ -791,8 +804,9 @@ def new_move(st, p, s, t, size, pairs, want, slots, planned, busy, **extra):
     return m
 
 def drain_plan(st, src, targets, *, per_target=2, max_use=85, pool=None, usage_ge=None, goal=88, max_out=None,
-               tier_osds=None, max_in=8, budget=math.inf, exclude=frozenset(), ask_slots=True):
+               tier_osds=None, max_in=8, budget=math.inf, exclude=frozenset(), ask_slots=True, every_copy=False):
     """Pick new moves: one per clean PG, round-robin over the quietest targets.
+    every_copy (remove): one for each copy of a PG on the sources; the `want` of its last move has all of them.
     src = {osd: wanted total outgoing}, or None to pick the sources by usage_ge / goal.
     targets None = every OSD but the sources and `exclude` (target_ok keeps device class and root)."""
     df, chunk, out_now, in_now, busy, out_b, in_b, clean = load(st, pool, tier_osds, keep_small=src is not None and None in src.values())
@@ -828,6 +842,11 @@ def drain_plan(st, src, targets, *, per_target=2, max_use=85, pool=None, usage_g
     planned = Counter()
     pri_rank = lambda p: slot_rank(slots, planned, busy, p["acting_primary"])
     added, new, moves, used, capped = Counter(), Counter(), [], set(), False
+    at = {}                                      # every_copy: {pg: its up set after the moves planned so far}
+    def held_by(p):                              # the sources that still have a copy of p to move
+        return [s for s in at.get(p["pgid"], p["up"]) if need.get(s, 0) > 0]
+    def move(p, s, t):
+        return remove_move(st, p, s, t, at.get(p["pgid"], p["up"])) if every_copy else drain_move(st, p, s, t)
     def use(t, extra=0):                         # running moves count as done
         return 100 * (df[t]["kb_used"] * 1024 - out_b[t] + in_b[t] + added[t] + extra) / (df[t]["kb"] * 1024)
     # targets: usable, not a source, in the tier, and below --max-in incoming moves (running ones count)
@@ -845,8 +864,8 @@ def drain_plan(st, src, targets, *, per_target=2, max_use=85, pool=None, usage_g
             if objs(p) > budget:
                 capped = True
                 continue
-            for s in sorted((s for s in p["up"] if need.get(s, 0) > 0), key=lambda s: -need[s]):
-                m = drain_move(st, p, s, t)
+            for s in sorted(held_by(p), key=lambda s: -need[s]):
+                m = move(p, s, t)
                 if m:
                     best = (p, s, size, *m)
                     break
@@ -857,23 +876,27 @@ def drain_plan(st, src, targets, *, per_target=2, max_use=85, pool=None, usage_g
             continue
         p, s, size, pairs, want = best
         moves.append(new_move(st, p, s, t, size, pairs, want, slots, planned, busy))
-        used.add(p["pgid"]); need[s] -= 1; new[t] += 1; added[t] += size; budget -= objs(p)
+        need[s] -= 1; new[t] += 1; added[t] += size; budget -= objs(p)
+        at[p["pgid"]] = want
+        if not every_copy or not held_by(p):
+            used.add(p["pgid"])
         if new[t] >= per_target or in_now[t] + new[t] >= max_in:
             live.remove(t)
     # small PGs hold almost no data and do not change %USE: spread them by PG count, fewest first
     pgc = lambda t: st.pgn[t] - st.run_out[t] + st.run_in[t] + new[t]
     for p in sorted((p for p in clean if p["pgid"] in small), key=pri_rank):
-        s = next((s for s in p["up"] if need.get(s, 0) > 0), None)
-        if s is None or objs(p) > budget:
-            capped |= s is not None
-            continue
-        for t in sorted((t for t in cands if new[t] < per_target and in_now[t] + new[t] < max_in
-                         and use(t, chunk(p)) < max_use), key=lambda t: (pgc(t), use(t))):
-            m = drain_move(st, p, s, t)
-            if m:
-                moves.append(new_move(st, p, s, t, chunk(p), *m, slots, planned, busy))
-                need[s] -= 1; new[t] += 1; added[t] += chunk(p); budget -= objs(p)
+        for s in held_by(p)[:None if every_copy else 1]:
+            if objs(p) > budget:
+                capped = True
                 break
+            for t in sorted((t for t in cands if new[t] < per_target and in_now[t] + new[t] < max_in
+                             and use(t, chunk(p)) < max_use), key=lambda t: (pgc(t), use(t))):
+                m = move(p, s, t)
+                if m:
+                    moves.append(new_move(st, p, s, t, chunk(p), *m, slots, planned, busy))
+                    need[s] -= 1; new[t] += 1; added[t] += chunk(p); budget -= objs(p)
+                    at[p["pgid"]] = m[1]
+                    break
     newb, newn = Counter(), Counter()
     for m in moves:
         newb[m["s"]] += m["size"]; newn[m["s"]] += 1
@@ -1054,13 +1077,15 @@ def do_remove(args):
         progress(f"planning where the PGs of {plural(len(live), 'OSD')} go ...")
         moves, need, (rows_s, rows_t), _, _, deleting = drain_plan(
             st, {o: None for o in live}, targets, per_target=math.inf, max_use=args.max_use, tier_osds=tier_osds,
-            max_in=math.inf, exclude=excl, ask_slots=False)   # every PG moves at once: no need to ask hundreds of primaries
+            max_in=math.inf, exclude=excl, ask_slots=False,   # every PG moves at once: no need to ask hundreds of primaries
+            every_copy=True)
     notes = {o: f"deleting {plural(n, 'old PG')}" for o, n in deleting.items() if o in rows_s}
     warn = rule_warn(st, None, tier_osds)
     left = sum(n for n in need.values() if n > 0)
+    copies = lambda n: f"{n} PG cop{'y' if n == 1 else 'ies'}"     # a PG can have a copy on more than one of the OSDs
     if left:
-        warn.append(f"# {plural(left, 'PG')} found no target (--max-use {args.max_use:g}, failure domain, --to): "
-                    "they go where CRUSH puts them")
+        warn += [f"# {copies(n)} found no target ({w}): CRUSH picks the place"
+                 for w, n in no_target(st, moves, live, targets, excl, tier_osds, args.max_use).items()]
     why = Counter("not active+clean" if not is_clean(p) else "CRUSH rule with more than one choose or take step" for p in st.pgs
                   if set(p["up"]) & set(srcs) and (not is_clean(p) or st.fd.get(pool_of(p["pgid"]), "") is None))
     warn += [f"# {plural(n, 'PG')} on the OSDs not planned ({w}): they go where CRUSH puts them" for w, n in why.items()]
@@ -1087,10 +1112,14 @@ def do_remove(args):
     dflt = "default for " + "/".join(sorted(x or "?" for x in classes)) + "; "
     groups = [srcs[i:i + step] for i in range(0, len(srcs), step)] if step else [srcs]
     npin = sum(bool(set(p["up"]) & set(srcs)) for p in st.pgs)   # about every PG on the OSDs gets a pin
-    batches = -(-npin // (BATCH or npin or 1))
-    flags_min = (len(groups) * (step_sleep + MAP_SETTLE) + batches * (SLEEP + 5) + 10) / 60   # MAP_SETTLE per new map, ~5 s per batch
+    per = BATCH or npin or 1
+    batches = -(-npin // per)
+    # MAP_SETTLE per new map; the mons take changes in rounds of ~1 s; ~3 s per batch to see that no PG is peering
+    flags_min = (len(groups) * MAP_SETTLE + (len(groups) - 1) * step_sleep + npin / min(WORKERS, per)
+                 + batches * 3 + max(0, batches - 1) * SLEEP + 10) / 60
     rw = (f"{plural(step, 'OSD')} at a time, {step_sleep:g} s wait between them" if len(groups) > 1 else "all at once")
-    print(c("1", f"# with --apply it does these steps (about {max(1, round(flags_min))} min; no backfill or recovery in the cluster during this time):"))
+    print(c("1", f"# with --apply it does these steps (about {max(1, round(flags_min))} min for {plural(npin, 'pin')}, "
+                 "more if CRUSH moves other PGs; no backfill or recovery in the cluster during this time):"))
     print(f"#   1. ceph osd set {', '.join(FLAGS)}\n"
           f"#   2. crush weight 0 for the {plural(len(srcs), 'OSD')}, {rw}"
           + " (" + (dflt if args.step is None and args.step_sleep is None and len(groups) > 1 else "") + "--step, --step-sleep)\n"
@@ -1104,7 +1133,7 @@ def do_remove(args):
           f"# Ctrl-C asks: continue, stop (pin what is done, unset the flags) or stop now (keep the flags; run the same command again to resume)")
     print(c("2", "# later" + by_hand(live, gone)))
     if left and args.apply and not args.force:   # CRUSH may have no place for them either: they would lose a copy
-        sys.exit(f"stopped: {plural(left, 'PG')} found no target; fix --max-use / --to / --exclude-osds, "
+        sys.exit(f"stopped: {copies(left)} found no target; fix --max-use / --to / --exclude-osds, remove fewer hosts at once, "
                  "or --force to let CRUSH place them")
     if not args.apply:
         return print(c("33", "# dry run: add --apply to run it (-v shows each PG)"))
@@ -1118,9 +1147,8 @@ def do_remove(args):
         if o not in gone and not st.usable(o):
             sys.exit(f"osd.{o}: down, out or crush weight 0 now; nothing changed")
     keep = [m for m in moves if m["pg"] in now and is_clean(now[m["pg"]]) and now[m["pg"]]["up"] == m["up"]]
-    for m in moves:
-        if m not in keep:
-            print(c("33", f"# drop {m['pg']}: it changed since the plan, it goes where CRUSH puts it"))
+    for pg in dict.fromkeys(m["pg"] for m in moves if m not in keep):
+        print(c("33", f"# drop {pg}: it changed since the plan, it goes where CRUSH puts it"))
     moves = keep
     snap = {pg: p["up"] for pg, p in now.items()}
     old_items, weights = dict(st.items), {o: st.weight(o) for o in srcs}
@@ -1130,6 +1158,22 @@ def do_remove(args):
     own = [f for f in FLAGS if f not in flags]
     path = os.path.join(tempfile.gettempdir(), f"{NAME}-remove-{time.strftime('%Y%m%d-%H%M%S')}.json")
     run_remove(args, srcs, groups, step_sleep, moves, snap, old_items, weights, own, path, [], gone)
+
+def no_target(st, moves, srcs, targets, excl, tier_osds, max_use):
+    """{reason: copies on srcs that the plan of remove gave no target}"""
+    done, at, out = {(m["pg"], m["s"]) for m in moves}, {m["pg"]: m["want"] for m in moves}, Counter()
+    free = {o for o in st.nodes if o >= 0 and st.usable(o)} if targets is None else targets
+    free = {o for o in free - excl - set(srcs) if tier_osds is None or o in tier_osds}
+    for p in st.pgs:
+        pg, fd = p["pgid"], st.fd.get(pool_of(p["pgid"]), "")
+        if fd is None or not is_clean(p) or tier_osds is not None and not set(p["up"]) <= tier_osds:
+            continue                             # not planned at all: another message
+        for s in set(p["up"]) & set(srcs):
+            if (pg, s) not in done:
+                full = any(remove_move(st, p, s, t, at.get(pg, p["up"])) for t in free)
+                out[f"--max-use {max_use:g}: every OSD that can take it is too full" if full else
+                    f"no free {fd} left for it: failure domain, --to, --exclude-osds"] += 1
+    return out
 
 def by_hand(live, gone):
     """The commands that remove leaves to the user."""
@@ -1227,9 +1271,8 @@ def run_remove(args, srcs, groups, step_sleep, moves, snap, old_items, weights, 
                 why = stop or ("interrupted" if exc is KeyboardInterrupt else f"error ({exc.__name__})")
                 print(c("31", f"\n# stopped: {why}; no more reweights, pinning the OSDs done so far before the flags are unset"))
             plan_snap = dict(snap)               # the plan of the reweighted OSDs; every other PG stays where it is
-            for m in moves:
-                if m["s"] in zero:
-                    plan_snap[m["pg"]] = m["want"]
+            for m in moves:                      # the last move of a PG has the targets of all its copies
+                plan_snap[m["pg"]] = [t if s in zero else s for s, t in zip(snap[m["pg"]], m["want"])]
             last = None
             for attempt in range(4 if zero else 0):   # pin: restore to the plan, again until nothing changes
                 todo, skipped = plan(State(), "restore", plan_snap, None)
@@ -1342,8 +1385,8 @@ def find_resume(st, srcs):
             flags = set((ceph("osd", "dump") or {}).get("flags", "").split(","))
             weights = {int(k): v for k, v in d["weights"].items()}
             back = [o for o in d["zero"] if st.weight(o) > 0]
-            if age > 3600:
-                return path, None, f"it is {age / 60:.0f} min old"
+            if age > 24 * 3600:                  # the time of the last reweight: the pins after it can take hours
+                return path, None, f"it is {age / 3600:.0f} h old"
             if not set(d["own"]) <= flags or not flags & set(FLAGS):
                 return path, None, "the flags are not set any more"
             if back:
@@ -1814,7 +1857,8 @@ def main(argv=None):
         p.add_argument("--yes", action="store_true", help="do not ask before --apply")
         b, w, s = PACE["ssd"]
         p.add_argument("--concurrency", type=count(int), metavar="N",
-                       help=f"ceph commands at the same time; 1 = gentlest (default {WORKERS}, ssd {w})")
+                       help=f"ceph commands at the same time; with the number of --batch, a batch is one or two new osdmaps; "
+                            f"1 = one osdmap per command (default {WORKERS}, ssd {w})")
         p.add_argument("--batch", type=count(int), metavar="N",
                        help=f"commands per batch; before the next batch it waits until no PG is peering "
                             f"(default {BATCH}, ssd {b}; 0 = all in one batch)")

@@ -5,7 +5,7 @@
 # The PG log is kept short (20), so a new or empty OSD needs backfill, not log recovery.
 set -euo pipefail
 
-TAG="${TAG:-v18.2.7}" # Ceph version tag, for example v19.2.7 or v20.2.5
+TAG="${TAG:-v20}" # Ceph image tag, for example v19 or v21
 MULTI_VM="${MULTI_VM-}" # Lima VM whose docker is used; empty = docker on this machine
 IMAGE="${IMAGE:-quay.io/ceph/ceph:$TAG}"
 RECOVERY_SLEEP="${RECOVERY_SLEEP:-1}" # none = no recovery values in ceph.conf (the file wins over ceph config set)

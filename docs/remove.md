@@ -41,7 +41,30 @@ Weight 0 means CRUSH never picks the OSD again. So when you later run `ceph orch
 the OSD is empty, and taking it out of the CRUSH map changes no mapping: no data moves. The tool never runs
 `orch osd rm` itself, because zap cannot be undone.
 
-The dry run shows these steps, the number of moves, and about how long the flags stay set.
+The dry run shows these steps, the number of moves, and about how long the flags stay set. That time counts one pin for
+each PG on the removed OSDs. The side moves need a pin too, and how many there are is known only after the reweights: it
+can be more than the planned ones.
+
+## Several hosts in one run
+
+```bash
+ceph-upmapper remove node37,node38 --device-class ssd
+```
+
+- A PG with copies on more than one of these hosts gets a new place for each copy, all in one pin, on hosts that stay.
+  The old copies stay until the new ones are complete, so the PG never has fewer copies.
+- It is less work than one host after the other: no data goes to a host that leaves next. If you do go one by one, give
+  the next hosts to `--exclude-osds`.
+- The hosts that stay must have a place for every copy: enough of them for the failure domain, and below `--max-use`.
+  If not, `--apply` stops, and the plan says which one it is:
+
+```
+# 12 PG copies found no target (no free host left for it: failure domain, --to, --exclude-osds): CRUSH picks the place
+# 3 PG copies found no target (--max-use 85: every OSD that can take it is too full): CRUSH picks the place
+```
+
+- If you stop it in the middle, only the copies on the OSDs that already have weight 0 move. Run `remove` again for the
+  others.
 
 ## A dead OSD (out, but still in the CRUSH map)
 
@@ -70,7 +93,7 @@ sends a moving PG back to its old OSDs for that short time, Ceph can drop the co
   [`balance-degraded`](balance-degraded.md) after it.
 - You get a new disk soon? Keep the weight: `ceph orch osd rm 42 --replace` (or `ceph osd destroy`), not `remove`.
 
-Tested in a lab on Ceph 18.2.7 (6 OSDs, replicated and EC pools, 49 PGs): one OSD was killed and marked out in the
+Tested in a lab (6 OSDs, replicated and EC pools, 49 PGs): one OSD was killed and marked out in the
 middle of a backfill. A plain purge gave about 15 PGs a new target, most of them were moving or rebuilding. With
 `remove` first it was 0, and 0 again at the purge. In a harder test the dead OSD was on the host that was being
 filled: 19 of the 21 PGs that CRUSH changed were pinned back, the other 2 were EC PGs with a swap.
@@ -86,8 +109,8 @@ Ctrl-C while it works pauses and asks:
 No answer in 2 minutes (or no terminal) means `s`. Ctrl-C again means `k`. An error also pins first.
 
 It writes a state file in `$TMPDIR` after every step. After `k` or `kill -9`, run the same command again on the
-same host: it finds the file, pins every PG and unsets the flags. It does not resume when the file is more than 1
-hour old, when the flags are gone, when an OSD has its weight back, or with `--yes` (it must ask).
+same host: it finds the file, pins every PG and unsets the flags. It does not resume when the last reweight was
+more than 24 hours ago, when the flags are gone, when an OSD has its weight back, or with `--yes` (it must ask).
 
 ## Options
 
@@ -105,10 +128,11 @@ hour old, when the flags are gone, when an OSD has its weight back, or with `--y
   still move off by themselves.
 - An OSD at weight 0 that is still in up sets stops the run: remove must run before `ceph orch osd rm` or a
   reweight.
-- PGs that find no target (`--max-use`, `--to`, failure domain) stop `--apply` unless `--force`; with `--force`
+- PG copies that find no target (`--max-use`, `--to`, failure domain) stop `--apply` unless `--force`; with `--force`
   they go where CRUSH puts them.
 - An EC PG whose OSDs would swap places (the same OSDs in another order) cannot be pinned: `pg-upmap-items` has no
   swap. It goes where CRUSH puts it. The report at the end shows each PG that could not be pinned, with the reason.
+  This is more likely when few hosts stay.
 
 ## Undo
 

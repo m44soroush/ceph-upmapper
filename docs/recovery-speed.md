@@ -46,7 +46,7 @@ right ones for each OSD.
 
 Runtime is the right choice for a change for the next hours (a drain, a recovery). Use `--persist` for a value
 that must stay. While a runtime value is set, a `ceph config set` of the same key does nothing on that OSD:
-`reset` it first. Both tested on Ceph 18.2.7 (set, reset, an OSD restart).
+`reset` it first. Both were tested in a lab (set, reset, an OSD restart).
 
 ## Modes
 
